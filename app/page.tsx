@@ -18,7 +18,7 @@ export default function Home() {
   const [db, setDb] = useState<DB | null>(null);
   const [view, setView] = useState<View>({ name: "dashboard" });
   // Swipe start point — declared up here with the other hooks (never after an early return).
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     setDb(loadDB());
@@ -107,23 +107,32 @@ export default function Home() {
           : null;
 
   // Swipe left/right to move between the bottom-nav screens (mobile rule for
-  // all apps). Vertical swipes still scroll. Swipes starting on form fields
-  // or the bottom nav itself are left alone.
-  function onTouchStart(e: React.TouchEvent) {
-    const t = e.touches[0];
-    if (!t) return;
+  // all apps). Pointer Events cover touch AND mouse drags — a mouse drag
+  // left/right navigates just like a finger swipe. Vertical drags still
+  // scroll (touch-action: pan-y on the wrapper). Drags starting on form
+  // fields or the bottom nav itself are left alone.
+  function onPointerDown(e: React.PointerEvent) {
     const target = e.target as HTMLElement;
     if (target.closest("input, textarea, select, [data-testid='bottom-nav']")) return;
-    touchStart.current = { x: t.clientX, y: t.clientY };
+    pointerStart.current = { x: e.clientX, y: e.clientY };
   }
-  function onTouchEnd(e: React.TouchEvent) {
-    const start = touchStart.current;
-    touchStart.current = null;
+  function onPointerMove(e: React.PointerEvent) {
+    const start = pointerStart.current;
     if (!start) return;
-    const t = e.changedTouches[0];
-    if (!t) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
+    // Once a horizontal drag is clearly under way, drop any text selection
+    // the browser started, so a mouse drag reads as a swipe, not a selection.
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      window.getSelection()?.removeAllRanges();
+    }
+  }
+  function onPointerUp(e: React.PointerEvent) {
+    const start = pointerStart.current;
+    pointerStart.current = null;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
     const order = navItems.map((i) => i.view.name);
     let idx = order.indexOf(view.name);
@@ -132,9 +141,18 @@ export default function Home() {
     const next = dx < 0 ? navItems[idx + 1] : navItems[idx - 1];
     if (next) setView(next.view);
   }
+  function onPointerCancel() {
+    pointerStart.current = null;
+  }
 
   return (
-    <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      style={{ touchAction: "pan-y" }}
+    >
       <header className="bg-white border-bottom sticky-top">
         <div className="container d-flex justify-content-between align-items-center py-2" style={{ maxWidth: 720 }}>
           <div>

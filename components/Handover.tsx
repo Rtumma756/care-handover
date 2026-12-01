@@ -11,6 +11,10 @@ import { buildSummary, logAudit, observationsForShift } from "../lib/store";
  * for the same notes twice. */
 export default function Handover({ db, update, session, go }: ScreenProps) {
   const [confirmed, setConfirmed] = useState(false);
+  // Whether the handover just sent was a follow-up, captured at send time:
+  // once the update lands, latestHo below includes the handover just sent,
+  // so isFollowUp flips true even for a first (full) handover.
+  const [sentFollowUp, setSentFollowUp] = useState(false);
   const allMyObs = observationsForShift(db, session.shiftId);
   const openTasks = db.tasks.filter((t) => t.status !== "done");
   const myHandovers = db.handovers
@@ -35,6 +39,7 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
   );
 
   function confirmHandover() {
+    const wasFollowUp = isFollowUp;
     update((d) => {
       d.handovers.push({
         id: uid("ho"),
@@ -51,6 +56,7 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
         `${shiftName(d, session.shiftId)} shift ${isFollowUp ? "follow-up handover" : "handover"} created — ${obsToSend.length} observations, ${openTasks.length} open tasks.`,
       );
     });
+    setSentFollowUp(wasFollowUp);
     setConfirmed(true);
   }
 
@@ -66,7 +72,13 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
 
       {confirmed || alreadyDone ? (
         <div className="alert alert-success" data-testid="handover-confirmed">
-          <strong>{confirmed && isFollowUp ? "Follow-up handover sent." : "Handover confirmed."}</strong> The incoming caregiver will review it and
+          <strong>
+            {confirmed
+              ? sentFollowUp
+                ? "Follow-up handover sent."
+                : "Handover sent."
+              : "Handover confirmed."}
+          </strong> The incoming caregiver will review it and
           acknowledge receipt on the Incoming screen.{" "}
           <button type="button" className="btn btn-sm btn-outline-success ms-1" onClick={() => go({ name: "incoming" })}>
             See it as incoming
