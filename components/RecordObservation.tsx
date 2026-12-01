@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DemoBanner, DementiaBadge, staffName, type ScreenProps } from "./common";
+import { DemoBanner, DementiaBadge, StepHero, staffName, type ScreenProps } from "./common";
 import { CATEGORIES, DEMENTIA_FLAGS, uid, type Category } from "../lib/types";
 import { logAudit } from "../lib/store";
 
@@ -127,6 +127,7 @@ export default function RecordObservation({ db, update, session, go, residentId 
     <div data-testid="record-observation">
       <DemoBanner />
       <h1 className="h5">Record an observation</h1>
+      <StepHero step={2} title="Record" line="Notes and tasks as the shift goes." />
       <p className="text-muted small">Demo only — do not enter real resident information.</p>
 
       {step === "edit" ? (

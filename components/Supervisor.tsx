@@ -4,7 +4,7 @@ import { DemoBanner, SectionCard, residentName, roomOf, staffName, shiftName, ty
 import { fmtDateTime, isOverdue } from "../lib/types";
 
 /** Screen 8 — Supervisor: pending handovers, overdue tasks, escalations, audit history. */
-export default function Supervisor({ db }: ScreenProps) {
+export default function Supervisor({ db, go }: ScreenProps) {
   const pendingHandovers = db.handovers.filter((h) => !h.acknowledgedBy);
   const overdue = db.tasks.filter((t) => isOverdue(t));
   const escalated = db.tasks.filter((t) => t.escalated && t.status !== "done");
@@ -116,6 +116,10 @@ export default function Supervisor({ db }: ScreenProps) {
           </ul>
         )}
       </SectionCard>
+
+      <button type="button" className="btn btn-outline-secondary w-100" onClick={() => go({ name: "dashboard" })}>
+        Back to dashboard
+      </button>
     </div>
   );
 }

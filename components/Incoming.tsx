@@ -62,6 +62,14 @@ export default function Incoming({ db, update, session, go }: ScreenProps) {
             </ul>
           </SectionCard>
         )}
+        <button
+          type="button"
+          data-testid="incoming-next-tasks"
+          className="btn btn-success w-100 mt-2"
+          onClick={() => go({ name: "tasks" })}
+        >
+          Next: check your tasks →
+        </button>
       </div>
     );
   }

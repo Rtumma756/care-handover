@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DB, Session } from "../lib/types";
 import { loadDB, resetDemo, saveDB } from "../lib/store";
 import type { View } from "../components/common";
+import { Stepper } from "../components/common";
 import Login from "../components/Login";
 import Dashboard from "../components/Dashboard";
 import ResidentProfile from "../components/ResidentProfile";
@@ -16,6 +17,8 @@ import Supervisor from "../components/Supervisor";
 export default function Home() {
   const [db, setDb] = useState<DB | null>(null);
   const [view, setView] = useState<View>({ name: "dashboard" });
+  // Swipe start point — declared up here with the other hooks (never after an early return).
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     setDb(loadDB());
@@ -92,8 +95,46 @@ export default function Home() {
 
   const screenProps = { db, update, session, go: setView };
 
+  // 3-step structure: 1 Start shift (dashboard/resident), 2 Record (record/tasks),
+  // 3 Hand over (handover/incoming). Supervisor is oversight — no step.
+  const currentStep: 1 | 2 | 3 | null =
+    view.name === "dashboard" || view.name === "resident"
+      ? 1
+      : view.name === "record" || view.name === "tasks"
+        ? 2
+        : view.name === "handover" || view.name === "incoming"
+          ? 3
+          : null;
+
+  // Swipe left/right to move between the bottom-nav screens (mobile rule for
+  // all apps). Vertical swipes still scroll. Swipes starting on form fields
+  // or the bottom nav itself are left alone.
+  function onTouchStart(e: React.TouchEvent) {
+    const t = e.touches[0];
+    if (!t) return;
+    const target = e.target as HTMLElement;
+    if (target.closest("input, textarea, select, [data-testid='bottom-nav']")) return;
+    touchStart.current = { x: t.clientX, y: t.clientY };
+  }
+  function onTouchEnd(e: React.TouchEvent) {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const order = navItems.map((i) => i.view.name);
+    let idx = order.indexOf(view.name);
+    if (view.name === "resident") idx = 0; // resident profile sits off the nav; treat as dashboard
+    if (idx < 0) return;
+    const next = dx < 0 ? navItems[idx + 1] : navItems[idx - 1];
+    if (next) setView(next.view);
+  }
+
   return (
-    <div>
+    <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <header className="bg-white border-bottom sticky-top">
         <div className="container d-flex justify-content-between align-items-center py-2" style={{ maxWidth: 720 }}>
           <div>
@@ -114,6 +155,7 @@ export default function Home() {
       </header>
 
       <main className="container py-3" style={{ maxWidth: 720 }}>
+        <Stepper current={currentStep} go={setView} />
         {view.name === "dashboard" && <Dashboard {...screenProps} />}
         {view.name === "resident" && <ResidentProfile {...screenProps} residentId={view.residentId} />}
         {view.name === "record" && <RecordObservation {...screenProps} residentId={view.residentId} />}

@@ -6,8 +6,9 @@ import { fmtDateTime, isOverdue, uid, type TaskStatus } from "../lib/types";
 import { logAudit } from "../lib/store";
 
 /** Screen 5 — Task management: assign owner, due time, status, escalation. */
-export default function TaskManager({ db, update, session }: ScreenProps) {
+export default function TaskManager({ db, update, session, go }: ScreenProps) {
   const [filter, setFilter] = useState<"all" | "mine" | "overdue">("all");
+  const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [residentId, setResidentId] = useState(db.residents[0]?.id ?? "");
   const [ownerId, setOwnerId] = useState(session.staffId);
@@ -73,6 +74,7 @@ export default function TaskManager({ db, update, session }: ScreenProps) {
     setCreatedMsg(`Task created for ${residentName(db, residentId)}.`);
     setTitle("");
     setDue("");
+    setShowCreate(false);
   }
 
   return (
@@ -94,6 +96,17 @@ export default function TaskManager({ db, update, session }: ScreenProps) {
         ))}
       </div>
 
+      <button
+        type="button"
+        data-testid="task-create-toggle"
+        className="btn btn-outline-primary w-100 mb-3"
+        onClick={() => setShowCreate((v) => !v)}
+      >
+        {showCreate ? "− Hide new task form" : "+ New task"}
+      </button>
+      {createdMsg && !showCreate && <p className="small text-success mt-n2 mb-3" data-testid="task-created-msg">{createdMsg}</p>}
+
+      {showCreate && (
       <SectionCard title="New task" testId="task-create-card">
         <div className="mb-2">
           <label className="form-label" htmlFor="task-resident">Resident</label>
@@ -144,8 +157,8 @@ export default function TaskManager({ db, update, session }: ScreenProps) {
         <button type="button" data-testid="task-create" className="btn btn-primary w-100" disabled={!title.trim() || !due} onClick={createTask}>
           Create task
         </button>
-        {createdMsg && <p className="small text-success mt-2 mb-0" data-testid="task-created-msg">{createdMsg}</p>}
       </SectionCard>
+      )}
 
       {shown.length === 0 ? (
         <p className="text-muted">No tasks match this filter.</p>
@@ -190,6 +203,15 @@ export default function TaskManager({ db, update, session }: ScreenProps) {
           ))}
         </ul>
       )}
+
+      <button
+        type="button"
+        data-testid="tasks-next-handover"
+        className="btn btn-success w-100 mt-3"
+        onClick={() => go({ name: "handover" })}
+      >
+        Next: start handover →
+      </button>
     </div>
   );
 }

@@ -124,6 +124,35 @@ export function observationsForResident(db: DB, residentId: string): Observation
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
 }
 
+/**
+ * Start of the current window for a shift, so "this shift" counts only
+ * observations recorded during the shift now running — not ones left over in
+ * localStorage from a previous day's same shift.
+ * Day 7:00–15:00, Evening 15:00–23:00, Night 23:00–7:00 (spans midnight).
+ */
+export function shiftWindowStart(shiftId: string, now: Date = new Date()): Date {
+  const start = new Date(now);
+  if (shiftId === "day") {
+    start.setHours(7, 0, 0, 0);
+  } else if (shiftId === "evening") {
+    start.setHours(15, 0, 0, 0);
+  } else {
+    // Night: 23:00 — yesterday's if it is currently before 7:00.
+    start.setHours(23, 0, 0, 0);
+    if (now.getHours() < 7) start.setDate(start.getDate() - 1);
+  }
+  return start;
+}
+
+/** Observations recorded during the current window of a shift (newest first). */
+export function observationsForShift(db: DB, shiftId: string, now: Date = new Date()): Observation[] {
+  const from = shiftWindowStart(shiftId, now).getTime();
+  return db.observations
+    .filter((o) => o.shiftId === shiftId && +new Date(o.createdAt) >= from)
+    .slice()
+    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+}
+
 export function tasksForResident(db: DB, residentId: string): CareTask[] {
   return db.tasks
     .filter((t) => t.residentId === residentId)

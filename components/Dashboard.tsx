@@ -1,21 +1,28 @@
 "use client";
 
-import { DemoBanner, SectionCard, staffName, roomOf, shiftName, type ScreenProps } from "./common";
+import { useState } from "react";
+import { DemoBanner, SectionCard, StepHero, staffName, roomOf, shiftName, type ScreenProps } from "./common";
 import { fmtTime, isOverdue } from "../lib/types";
-import { latestPendingHandover } from "../lib/store";
+import { latestPendingHandover, observationsForShift } from "../lib/store";
 
 /** Screen 2 — Dashboard: residents, new observations, open tasks, pending handovers. */
 export default function Dashboard({ db, session, go }: ScreenProps) {
+  const [residentQuery, setResidentQuery] = useState("");
   const me = db.staff.find((s) => s.id === session.staffId);
   const openTasks = db.tasks.filter((t) => t.status !== "done");
   const myTasks = openTasks.filter((t) => t.ownerId === session.staffId);
-  const newObs = db.observations.filter((o) => o.shiftId === session.shiftId);
+  const newObs = observationsForShift(db, session.shiftId);
   const pending = latestPendingHandover(db);
   const overdue = openTasks.filter((t) => isOverdue(t));
+  const q = residentQuery.trim().toLowerCase();
+  const visibleResidents = q
+    ? db.residents.filter((r) => r.name.toLowerCase().includes(q) || r.room.includes(q))
+    : db.residents;
 
   return (
     <div data-testid="dashboard">
       <DemoBanner />
+      <StepHero step={1} title="Start shift" line="Your shift, your residents — at a glance." />
       <div className="mb-3">
         <h1 className="h5 mb-0">
           Hello, {me?.name} <span className="badge text-bg-secondary">{me?.role}</span>
@@ -72,6 +79,19 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
         </div>
       )}
 
+      <div className="d-flex gap-2 mb-3" data-testid="dash-quick-actions">
+        <button type="button" className="btn btn-primary btn-sm flex-fill" onClick={() => go({ name: "record" })}>
+          Record a note
+        </button>
+        <button type="button" className="btn btn-outline-primary btn-sm flex-fill" onClick={() => go({ name: "tasks" })}>
+          Tasks
+        </button>
+        <button type="button" className="btn btn-outline-primary btn-sm flex-fill" onClick={() => go({ name: "handover" })}>
+          Handover
+        </button>
+      </div>
+      <p className="text-muted small mt-n2 mb-3">Tip: swipe left or right to move between screens.</p>
+
       {overdue.length > 0 && (
         <div className="alert alert-danger py-2" data-testid="dash-overdue-alert">
           <strong>{overdue.length} task{overdue.length > 1 ? "s are" : " is"} overdue.</strong>{" "}
@@ -102,8 +122,20 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
       )}
 
       <SectionCard title="Residents" testId="dash-residents">
-        <div className="list-group list-group-flush">
-          {db.residents.map((r) => {
+        <input
+          type="search"
+          className="form-control form-control-sm mb-2"
+          placeholder="Find a resident — name or room"
+          aria-label="Find a resident"
+          data-testid="dash-resident-search"
+          value={residentQuery}
+          onChange={(e) => setResidentQuery(e.target.value)}
+        />
+        {visibleResidents.length === 0 ? (
+          <p className="text-muted mb-0">No resident matches "{residentQuery}".</p>
+        ) : (
+          <div className="list-group list-group-flush">
+            {visibleResidents.map((r) => {
             const open = db.tasks.filter((t) => t.residentId === r.id && t.status !== "done").length;
             const dementiaNotes = db.observations.filter(
               (o) => o.residentId === r.id && o.dementiaFlags.length > 0,
@@ -126,11 +158,15 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
                 {open > 0 && <span className="badge text-bg-primary rounded-pill">{open} open</span>}
               </button>
             );
-          })}
-        </div>
+            })}
+          </div>
+        )}
       </SectionCard>
 
-      <SectionCard title="Latest notes" testId="dash-latest-notes">
+      <details data-testid="dash-latest-notes">
+        <summary className="fw-semibold mb-2" style={{ cursor: "pointer" }}>
+          Latest notes ({db.observations.length})
+        </summary>
         {db.observations.length === 0 ? (
           <p className="text-muted mb-0">No notes yet.</p>
         ) : (
@@ -154,7 +190,7 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
               ))}
           </ul>
         )}
-      </SectionCard>
+      </details>
     </div>
   );
 }
