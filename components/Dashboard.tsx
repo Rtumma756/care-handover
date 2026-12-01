@@ -1,0 +1,160 @@
+"use client";
+
+import { DemoBanner, SectionCard, staffName, roomOf, shiftName, type ScreenProps } from "./common";
+import { fmtTime, isOverdue } from "../lib/types";
+import { latestPendingHandover } from "../lib/store";
+
+/** Screen 2 — Dashboard: residents, new observations, open tasks, pending handovers. */
+export default function Dashboard({ db, session, go }: ScreenProps) {
+  const me = db.staff.find((s) => s.id === session.staffId);
+  const openTasks = db.tasks.filter((t) => t.status !== "done");
+  const myTasks = openTasks.filter((t) => t.ownerId === session.staffId);
+  const newObs = db.observations.filter((o) => o.shiftId === session.shiftId);
+  const pending = latestPendingHandover(db);
+  const overdue = openTasks.filter((t) => isOverdue(t));
+
+  return (
+    <div data-testid="dashboard">
+      <DemoBanner />
+      <div className="mb-3">
+        <h1 className="h5 mb-0">
+          Hello, {me?.name} <span className="badge text-bg-secondary">{me?.role}</span>
+        </h1>
+        <p className="text-muted mb-0">
+          {shiftName(db, session.shiftId)} shift · {db.unit.name} · started {fmtTime(session.startedAt)}
+        </p>
+      </div>
+
+      <div className="row g-2 mb-3">
+        <div className="col-6">
+          <div className="card text-center">
+            <div className="card-body py-2">
+              <div className="h4 mb-0" data-testid="dash-residents-count">{db.residents.length}</div>
+              <div className="small text-muted">Residents</div>
+            </div>
+          </div>
+        </div>
+        <div className="col-6">
+          <div className="card text-center">
+            <div className="card-body py-2">
+              <div className="h4 mb-0" data-testid="dash-open-tasks">{openTasks.length}</div>
+              <div className="small text-muted">Open tasks</div>
+            </div>
+          </div>
+        </div>
+        <div className="col-6">
+          <div className="card text-center">
+            <div className="card-body py-2">
+              <div className="h4 mb-0" data-testid="dash-new-observations">{newObs.length}</div>
+              <div className="small text-muted">Notes this shift</div>
+            </div>
+          </div>
+        </div>
+        <div className="col-6">
+          <div className="card text-center">
+            <div className="card-body py-2">
+              <div className="h4 mb-0" data-testid="dash-pending-handovers">
+                {db.handovers.filter((h) => !h.acknowledgedBy).length}
+              </div>
+              <div className="small text-muted">Handovers waiting</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {pending && (
+        <div className="alert alert-info" data-testid="dash-pending-handover-card">
+          <strong>A handover is waiting for you.</strong> The {shiftName(db, pending.shiftId)} shift
+          left notes and open tasks.{" "}
+          <button type="button" className="btn btn-sm btn-primary ms-1" onClick={() => go({ name: "incoming" })}>
+            Review it
+          </button>
+        </div>
+      )}
+
+      {overdue.length > 0 && (
+        <div className="alert alert-danger py-2" data-testid="dash-overdue-alert">
+          <strong>{overdue.length} task{overdue.length > 1 ? "s are" : " is"} overdue.</strong>{" "}
+          <button type="button" className="btn btn-sm btn-outline-danger ms-1" onClick={() => go({ name: "tasks" })}>
+            See tasks
+          </button>
+        </div>
+      )}
+
+      {myTasks.length > 0 && (
+        <SectionCard title={`My tasks — ${myTasks.length}`} testId="dash-my-tasks">
+          <ul className="list-group list-group-flush">
+            {myTasks.map((t) => (
+              <li key={t.id} className="list-group-item d-flex justify-content-between align-items-start px-0">
+                <span>
+                  <strong>{db.residents.find((r) => r.id === t.residentId)?.name}</strong> (Room{" "}
+                  {roomOf(db, t.residentId)}): {t.title}
+                  {t.escalated && <span className="badge text-bg-danger ms-1">Escalated</span>}
+                </span>
+                <span className="small text-muted text-nowrap">due {fmtTime(t.dueAt)}</span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn btn-sm btn-outline-primary mt-2" onClick={() => go({ name: "tasks" })}>
+            All tasks
+          </button>
+        </SectionCard>
+      )}
+
+      <SectionCard title="Residents" testId="dash-residents">
+        <div className="list-group list-group-flush">
+          {db.residents.map((r) => {
+            const open = db.tasks.filter((t) => t.residentId === r.id && t.status !== "done").length;
+            const dementiaNotes = db.observations.filter(
+              (o) => o.residentId === r.id && o.dementiaFlags.length > 0,
+            ).length;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                data-testid={`resident-row-${r.id}`}
+                onClick={() => go({ name: "resident", residentId: r.id })}
+                className="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-0"
+              >
+                <span>
+                  <strong>{r.name}</strong> <span className="text-muted">· Room {r.room}</span>
+                  {r.dementia && <span className="badge text-bg-warning ms-1">Dementia care</span>}
+                  {dementiaNotes > 0 && (
+                    <span className="badge text-bg-warning ms-1">{dementiaNotes} dementia note{dementiaNotes > 1 ? "s" : ""}</span>
+                  )}
+                </span>
+                {open > 0 && <span className="badge text-bg-primary rounded-pill">{open} open</span>}
+              </button>
+            );
+          })}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Latest notes" testId="dash-latest-notes">
+        {db.observations.length === 0 ? (
+          <p className="text-muted mb-0">No notes yet.</p>
+        ) : (
+          <ul className="list-group list-group-flush">
+            {db.observations
+              .slice()
+              .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+              .slice(0, 5)
+              .map((o) => (
+                <li key={o.id} className="list-group-item px-0">
+                  <strong>{db.residents.find((r) => r.id === o.residentId)?.name}</strong>{" "}
+                  <span className="badge text-bg-light">{o.category}</span>
+                  {o.dementiaFlags.length > 0 && (
+                    <span className="badge text-bg-warning ms-1">Dementia-related</span>
+                  )}
+                  <br />
+                  <span className="text-muted small">
+                    {o.text} — {staffName(db, o.staffId)}, {fmtTime(o.createdAt)}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        )}
+      </SectionCard>
+    </div>
+  );
+}

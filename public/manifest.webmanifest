@@ -1,0 +1,13 @@
+{
+  "name": "Care Handover — Shift handover for care homes (Demo)",
+  "short_name": "Care Handover",
+  "description": "Digital shift handover and task coordination for care homes. Demo with synthetic data only.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

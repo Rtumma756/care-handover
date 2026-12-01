@@ -1,0 +1,155 @@
+// Care Handover — data model (spec section 5).
+// All records are client-side only (localStorage). No server, no account,
+// no real resident data — synthetic demo data only (PHIPA: real resident
+// information requires facility approval, a privacy/security review and
+// PHIPA arrangements before it may be entered).
+
+export type Role = "caregiver" | "supervisor";
+
+export interface Staff {
+  id: string;
+  name: string;
+  role: Role;
+}
+
+export interface DementiaCare {
+  /** Plain-language notes for the caregiver on shift. No diagnosis, no clinical recommendations. */
+  triggers: string[];
+  calms: string[];
+  routine: string;
+  communication: string;
+}
+
+export interface Resident {
+  id: string;
+  name: string;
+  room: string;
+  unitId: string;
+  dementia?: DementiaCare;
+}
+
+export interface ShiftDef {
+  id: string;
+  name: string;
+  hours: string;
+}
+
+export type Category =
+  | "Nutrition"
+  | "Mobility"
+  | "Behaviour"
+  | "Sleep"
+  | "Personal care"
+  | "General";
+
+export const CATEGORIES: Category[] = [
+  "Nutrition",
+  "Mobility",
+  "Behaviour",
+  "Sleep",
+  "Personal care",
+  "General",
+];
+
+/** Dementia-related observation prompts/flags — plain language, for the caregiver on shift. */
+export const DEMENTIA_FLAGS = [
+  "Wandering",
+  "Sundowning / agitation",
+  "Confusion / disorientation",
+  "Refusal of care",
+  "Repetitive behaviour",
+  "Sleep disturbance",
+] as const;
+
+export interface Observation {
+  id: string;
+  residentId: string;
+  staffId: string;
+  category: Category;
+  text: string;
+  /** Dementia-related flags attached to this observation (subset of DEMENTIA_FLAGS). */
+  dementiaFlags: string[];
+  createdAt: string; // ISO
+  shiftId: string;
+  editedAt?: string;
+}
+
+export type TaskStatus = "open" | "in-progress" | "done";
+
+export interface CareTask {
+  id: string;
+  residentId: string;
+  title: string;
+  ownerId: string;
+  dueAt: string; // ISO
+  status: TaskStatus;
+  escalated: boolean;
+  createdBy: string;
+  createdAt: string;
+  completedAt?: string;
+  acceptedAt?: string;
+}
+
+export interface Handover {
+  id: string;
+  shiftId: string;
+  outgoingStaffId: string;
+  createdAt: string;
+  observationIds: string[];
+  taskIds: string[];
+  acknowledgedBy?: string;
+  acknowledgedAt?: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  at: string; // ISO
+  actorId: string;
+  action: string;
+  detail: string;
+}
+
+export interface Session {
+  staffId: string;
+  shiftId: string;
+  startedAt: string; // ISO
+}
+
+export interface DB {
+  version: 1;
+  facility: { id: string; name: string };
+  unit: { id: string; name: string };
+  staff: Staff[];
+  residents: Resident[];
+  shifts: ShiftDef[];
+  observations: Observation[];
+  tasks: CareTask[];
+  handovers: Handover[];
+  audit: AuditEvent[];
+  session: Session | null;
+}
+
+export const DB_KEY = "care-handover-v1";
+
+export function uid(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function fmtTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" });
+}
+
+export function fmtDateTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString("en-CA", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export function isOverdue(t: CareTask, now: Date = new Date()): boolean {
+  return t.status !== "done" && new Date(t.dueAt).getTime() < now.getTime();
+}

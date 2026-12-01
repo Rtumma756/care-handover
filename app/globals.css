@@ -1,0 +1,34 @@
+@import "bootstrap/dist/css/bootstrap.min.css";
+
+body {
+  padding-bottom: 76px;
+  background-color: #f8f9fa;
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1030;
+  background: #fff;
+  border-top: 1px solid #dee2e6;
+  display: flex;
+  overflow-x: auto;
+}
+
+.bottom-nav button {
+  flex: 1 0 auto;
+  min-width: 64px;
+  border: 0;
+  background: none;
+  padding: 8px 4px 10px;
+  font-size: 0.72rem;
+  color: #495057;
+}
+
+.bottom-nav button.active {
+  color: #0f766e;
+  font-weight: 700;
+  border-top: 3px solid #0f766e;
+}
