@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { DemoBanner, DementiaBadge, StepHero, staffName, type ScreenProps } from "./common";
-import { CATEGORIES, DEMENTIA_FLAGS, uid, type Category } from "../lib/types";
+import { CATEGORIES, DEMENTIA_FLAGS, PRIORITY_FLAGS, uid, type Category } from "../lib/types";
 import { logAudit } from "../lib/store";
 import { logVoiceEvent } from "../lib/voice-diag";
 import { micBlockedMessage, needsPushToTalk } from "../lib/voice-env";
@@ -25,15 +25,33 @@ interface SpeechRec {
   start: () => void;
   stop: () => void;
 }
-export default function RecordObservation({ db, update, session, go, residentId }: ScreenProps & { residentId?: string }) {
-  const [selectedResident, setSelectedResident] = useState(residentId ?? db.residents[0]?.id ?? "");
-  const [category, setCategory] = useState<Category>("General");
-  const [text, setText] = useState("");
+export default function RecordObservation({
+  db,
+  update,
+  session,
+  go,
+  residentId,
+  editObservationId,
+}: ScreenProps & { residentId?: string; editObservationId?: string }) {
+  // Edit mode: the note being changed (pre-fills the form; saving updates
+  // it in place instead of adding a new note). Undefined for a new note.
+  const editing = editObservationId
+    ? db.observations.find((o) => o.id === editObservationId)
+    : undefined;
+  const [selectedResident, setSelectedResident] = useState(
+    editing?.residentId ?? residentId ?? db.residents[0]?.id ?? "",
+  );
+  const [category, setCategory] = useState<Category>(editing?.category ?? "General");
+  const [text, setText] = useState(editing?.text ?? "");
   // Mirror of the note text for the recognition handlers, which close over
   // the render they were created in — state alone is stale inside onend.
-  const textRef = useRef("");
-  const [dementiaRelated, setDementiaRelated] = useState(false);
-  const [flags, setFlags] = useState<string[]>([]);
+  const textRef = useRef(editing?.text ?? "");
+  const [dementiaRelated, setDementiaRelated] = useState(
+    editing ? editing.dementiaFlags.length > 0 : false,
+  );
+  const [flags, setFlags] = useState<string[]>(editing?.dementiaFlags ?? []);
+  /** Priority flags — fall, infection control, medication change noted. */
+  const [priority, setPriority] = useState<string[]>(editing?.priorityFlags ?? []);
   const [step, setStep] = useState<"edit" | "review">("edit");
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
@@ -397,10 +415,36 @@ export default function RecordObservation({ db, update, session, go, residentId 
     setFlags((prev) => (prev.includes(flag) ? prev.filter((f) => f !== flag) : [...prev, flag]));
   }
 
+  function togglePriority(flag: string) {
+    setPriority((prev) => (prev.includes(flag) ? prev.filter((f) => f !== flag) : [...prev, flag]));
+  }
+
   function save() {
     const note = text.trim();
     if (!note || !resident) return;
     const chosenFlags = dementiaRelated ? flags : [];
+    // Edit mode: update the existing note in place (keeps its id, so any
+    // handover that already carries it still points at it) and stamp it.
+    if (editing) {
+      update((d) => {
+        const o = d.observations.find((x) => x.id === editing.id);
+        if (!o) return;
+        o.residentId = resident.id;
+        o.category = category;
+        o.text = note;
+        o.dementiaFlags = chosenFlags;
+        o.priorityFlags = priority;
+        o.editedAt = new Date().toISOString();
+        logAudit(
+          d,
+          session.staffId,
+          "Edited observation",
+          `${category} note for ${resident.name} (Room ${resident.room}) updated.`,
+        );
+      });
+      go({ name: "resident", residentId: resident.id });
+      return;
+    }
     update((d) => {
       d.observations.push({
         id: uid("obs"),
@@ -409,6 +453,7 @@ export default function RecordObservation({ db, update, session, go, residentId 
         category,
         text: note,
         dementiaFlags: chosenFlags,
+        priorityFlags: priority,
         createdAt: new Date().toISOString(),
         shiftId: session.shiftId,
       });
@@ -425,7 +470,7 @@ export default function RecordObservation({ db, update, session, go, residentId 
   return (
     <div data-testid="record-observation">
       <DemoBanner />
-      <h1 className="h5">Record an observation</h1>
+      <h1 className="h5">{editing ? "Edit note" : "Record an observation"}</h1>
       <StepHero step={2} title="Record" line="Notes and tasks as the shift goes." />
       <p className="text-muted small">Demo only — do not enter real resident information.</p>
 
@@ -514,8 +559,9 @@ export default function RecordObservation({ db, update, session, go, residentId 
                 {voiceNote}
               </p>
             )}
-            <p className="small text-muted mt-1 mb-0">
-              Voice uses your browser's free built-in speech recognition. Nothing is sent to a paid service.
+            <p className="small text-muted mt-1 mb-0" data-testid="obs-speak-privacy">
+              Speak uses your browser's built-in speech recognition — in Chrome, audio is sent to
+              Google to transcribe it. Voice-note recordings stay on this device.
             </p>
           </div>
 
@@ -563,6 +609,29 @@ export default function RecordObservation({ db, update, session, go, residentId 
             </div>
           )}
 
+          <div className="mb-3" data-testid="obs-priority-flags">
+            <p className="form-label mb-1">
+              Needs extra attention? <span className="text-muted">(tap all that apply)</span>
+            </p>
+            <div className="d-flex flex-wrap gap-2">
+              {PRIORITY_FLAGS.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  data-testid={`obs-priority-flag-${f}`}
+                  onClick={() => togglePriority(f)}
+                  className={`btn btn-sm ${priority.includes(f) ? "btn-danger" : "btn-outline-danger"}`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            <p className="small text-muted mt-1 mb-0">
+              Falls and infection control stand out in the handover, like dementia-related notes.
+              "Medication change noted" is a flag only — this app does not manage medication.
+            </p>
+          </div>
+
           <button
             type="button"
             data-testid="obs-review"
@@ -576,7 +645,9 @@ export default function RecordObservation({ db, update, session, go, residentId 
       ) : (
         <div data-testid="obs-review-card">
           <div className="card mb-3">
-            <div className="card-header fw-semibold">Check before you save</div>
+            <div className="card-header fw-semibold">
+              {editing ? "Check before you save changes" : "Check before you save"}
+            </div>
             <div className="card-body">
               <p className="mb-1">
                 <strong>Resident:</strong> {resident?.name} (Room {resident?.room})
@@ -590,6 +661,11 @@ export default function RecordObservation({ db, update, session, go, residentId 
                   <strong>Flags:</strong> {flags.join(", ")}
                 </p>
               )}
+              {priority.length > 0 && (
+                <p className="mb-1">
+                  <strong>Needs attention:</strong> {priority.join(", ")}
+                </p>
+              )}
               <p className="mb-1">
                 <strong>Note:</strong> {text}
               </p>
@@ -600,7 +676,7 @@ export default function RecordObservation({ db, update, session, go, residentId 
           </div>
           <div className="d-grid gap-2">
             <button type="button" data-testid="obs-confirm" className="btn btn-success" onClick={save}>
-              Save note
+              {editing ? "Save changes" : "Save note"}
             </button>
             <button type="button" className="btn btn-outline-secondary" onClick={() => setStep("edit")}>
               Back — change it

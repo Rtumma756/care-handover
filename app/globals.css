@@ -141,6 +141,27 @@ body {
   width: 100%;
 }
 
+/* Phones: keep the step photo, but shrink the banner so the form on the
+ * step's screen starts above the fold — the subtitle line hides and the
+ * banner drops from ~96px to ~54px. Landing demo strip is untouched. */
+@media (max-width: 575.98px) {
+  .step-hero {
+    min-height: 54px;
+    border-radius: 0.75rem;
+  }
+  .step-hero .step-sub {
+    display: none;
+  }
+  .step-hero .step-body {
+    padding: 0.5rem 0.75rem !important;
+  }
+  .step-hero .step-num {
+    width: 24px;
+    height: 24px;
+    font-size: 0.85rem;
+  }
+}
+
 /* Stepper number badge inside the small step pills. */
 .stepper-num {
   display: inline-flex;

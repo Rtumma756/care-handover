@@ -5,7 +5,7 @@ import type { DB, Session } from "../lib/types";
 export type View =
   | { name: "dashboard" }
   | { name: "resident"; residentId: string }
-  | { name: "record"; residentId?: string }
+  | { name: "record"; residentId?: string; editObservationId?: string }
   | { name: "tasks" }
   | { name: "handover" }
   | { name: "incoming" }
@@ -57,6 +57,12 @@ export function SectionCard(props: { title: string; children: React.ReactNode; t
 
 export function DementiaBadge() {
   return <span className="badge text-bg-warning ms-1">Dementia-related</span>;
+}
+
+/** Red badge for a note flagged as needing extra attention (fall, infection
+ *  control, medication change noted) — the priority counterpart of DementiaBadge. */
+export function PriorityBadge() {
+  return <span className="badge text-bg-danger ms-1">Needs attention</span>;
 }
 
 const STEPS: Array<{ n: 1 | 2 | 3; view: View; label: string }> = [

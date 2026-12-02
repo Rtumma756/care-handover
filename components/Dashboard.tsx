@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { DemoBanner, SectionCard, StepHero, staffName, roomOf, shiftName, type ScreenProps } from "./common";
+import { DemoBanner, PriorityBadge, SectionCard, StepHero, staffName, roomOf, shiftName, type ScreenProps } from "./common";
 import { fmtTime, isOverdue } from "../lib/types";
-import { latestPendingHandover, observationsForShift } from "../lib/store";
+import { latestPendingHandover, observationsForShift, priorityFlagsOf } from "../lib/store";
 
 /** Screen 2 — Dashboard: residents, new observations, open tasks, pending handovers. */
 export default function Dashboard({ db, session, go }: ScreenProps) {
@@ -140,6 +140,9 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
             const dementiaNotes = db.observations.filter(
               (o) => o.residentId === r.id && o.dementiaFlags.length > 0,
             ).length;
+            const priorityNotes = db.observations.filter(
+              (o) => o.residentId === r.id && priorityFlagsOf(o).length > 0,
+            ).length;
             return (
               <button
                 key={r.id}
@@ -153,6 +156,9 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
                   {r.dementia && <span className="badge text-bg-warning ms-1">Dementia care</span>}
                   {dementiaNotes > 0 && (
                     <span className="badge text-bg-warning ms-1">{dementiaNotes} dementia note{dementiaNotes > 1 ? "s" : ""}</span>
+                  )}
+                  {priorityNotes > 0 && (
+                    <span className="badge text-bg-danger ms-1">{priorityNotes} need{priorityNotes > 1 ? "" : "s"} attention</span>
                   )}
                 </span>
                 {open > 0 && <span className="badge text-bg-primary rounded-pill">{open} open</span>}
@@ -182,6 +188,7 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
                   {o.dementiaFlags.length > 0 && (
                     <span className="badge text-bg-warning ms-1">Dementia-related</span>
                   )}
+                  {priorityFlagsOf(o).length > 0 && <PriorityBadge />}
                   <br />
                   <span className="text-muted small">
                     {o.text} — {staffName(db, o.staffId)}, {fmtTime(o.createdAt)}

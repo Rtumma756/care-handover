@@ -61,6 +61,18 @@ export const DEMENTIA_FLAGS = [
   "Sleep disturbance",
 ] as const;
 
+/**
+ * Priority flags — things that need extra attention in the handover, the
+ * same way dementia-related notes do. Plain observation flags only:
+ * "Medication change noted" is a flag that something changed — this app
+ * does not manage medication (no prescribing, no dosing, no med workflow).
+ */
+export const PRIORITY_FLAGS = [
+  "Fall",
+  "Infection control",
+  "Medication change noted",
+] as const;
+
 export interface Observation {
   id: string;
   residentId: string;
@@ -69,6 +81,9 @@ export interface Observation {
   text: string;
   /** Dementia-related flags attached to this observation (subset of DEMENTIA_FLAGS). */
   dementiaFlags: string[];
+  /** Priority flags attached to this observation (subset of PRIORITY_FLAGS) —
+   *  falls, infection control, medication change noted. */
+  priorityFlags: string[];
   createdAt: string; // ISO
   shiftId: string;
   editedAt?: string;

@@ -231,8 +231,8 @@ export default function Login(props: {
           <div className="small text-muted mt-1">Sam Sample · 12:40 pm</div>
         </div>
         <p className="mb-2" style={{ color: "rgba(255,255,255,0.92)" }}>
-          Type a note or speak it, pick a category, flag anything dementia-related.
-          Tasks get an owner and a due time.
+          Type a note or speak it, pick a category, flag anything dementia-related
+          or needing extra attention. Tasks get an owner and a due time.
         </p>
         <button type="button" className="btn btn-light w-100" onClick={() => setOpenStep(1)}>
           Start your shift first →
@@ -250,9 +250,9 @@ export default function Login(props: {
         onOpen={() => setOpenStep(3)}
       >
         <div className="step-sample p-2 mb-2">
-          <strong>Needs extra attention — dementia-related</strong>
+          <strong>Needs extra attention</strong>
           <div className="small">Frank Trial (Room 106): restless after 5 pm, settled after a walk.</div>
-          <div className="small text-muted mt-1">Open tasks — 2 · Dementia items first, always.</div>
+          <div className="small text-muted mt-1">Open tasks — 2 · Urgent items first, always.</div>
         </div>
         <p className="mb-2" style={{ color: "rgba(255,255,255,0.92)" }}>
           One tap compiles the shift. The incoming caregiver reviews it, acknowledges

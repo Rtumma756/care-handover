@@ -154,7 +154,7 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
       )}
       {(confirmed || alreadyDone) && (
         <p className="text-muted small mt-2">
-          Dementia-related items are listed first, at the top, so the incoming shift sees them right away.
+          Items needing extra attention are listed first, at the top, so the incoming shift sees them right away.
         </p>
       )}
     </div>

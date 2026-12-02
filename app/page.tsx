@@ -179,7 +179,9 @@ export default function Home() {
         <Stepper current={currentStep} go={setView} />
         {view.name === "dashboard" && <Dashboard {...screenProps} />}
         {view.name === "resident" && <ResidentProfile {...screenProps} residentId={view.residentId} />}
-        {view.name === "record" && <RecordObservation {...screenProps} residentId={view.residentId} />}
+        {view.name === "record" && (
+          <RecordObservation {...screenProps} residentId={view.residentId} editObservationId={view.editObservationId} />
+        )}
         {view.name === "tasks" && <TaskManager {...screenProps} />}
         {view.name === "handover" && <Handover {...screenProps} />}
         {view.name === "incoming" && <Incoming {...screenProps} />}

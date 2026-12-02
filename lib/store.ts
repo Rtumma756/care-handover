@@ -16,6 +16,12 @@ export function loadDB(): DB {
     }
     const parsed = JSON.parse(raw) as DB;
     if (parsed.version !== 1 || !parsed.residents?.length) return buildSeed();
+    // Older demo data (saved before priority flags existed) has no
+    // priorityFlags on its observations — backfill so the summary never
+    // reads a missing field.
+    for (const o of parsed.observations ?? []) {
+      if (!Array.isArray(o.priorityFlags)) o.priorityFlags = [];
+    }
     return parsed;
   } catch {
     return buildSeed();
@@ -46,6 +52,18 @@ export function logAudit(db: DB, actorId: string, action: string, detail: string
   return ev;
 }
 
+/** Priority flags on an observation (tolerates pre-flag demo data). */
+export function priorityFlagsOf(o: Observation): string[] {
+  return o.priorityFlags ?? [];
+}
+
+/** Whether this observation needs extra attention in the handover —
+ *  dementia-related, or flagged as a fall, infection control, or a
+ *  medication change noted. */
+export function isPriorityObs(o: Observation): boolean {
+  return o.dementiaFlags.length > 0 || priorityFlagsOf(o).length > 0;
+}
+
 /** Rule-based shift summary (no AI call): compiles a shift's observations + open tasks. */
 export interface SummarySection {
   heading: string;
@@ -67,18 +85,21 @@ export function buildSummary(db: DB, shiftId: string, observationIds?: string[],
   const staffName = (id: string) => db.staff.find((s) => s.id === id)?.name ?? "Unknown staff";
 
   const sections: SummarySection[] = [];
-  const dementiaObs = obs.filter((o) => o.dementiaFlags.length > 0);
-  if (dementiaObs.length > 0) {
+  // Priority first: every observation needing extra attention appears here
+  // exactly once — and NOT again under its category below (a dementia note
+  // used to show twice: here and under Behaviour/Nutrition/etc.).
+  const priorityObs = obs.filter(isPriorityObs);
+  if (priorityObs.length > 0) {
     sections.push({
-      heading: "Needs extra attention — dementia-related",
-      lines: dementiaObs.map(
-        (o) =>
-          `${residentName(o.residentId)} (Room ${roomOf(o.residentId)}): ${o.text} [${o.dementiaFlags.join(", ")}]`,
-      ),
+      heading: "Needs extra attention",
+      lines: priorityObs.map((o) => {
+        const allFlags = [...o.dementiaFlags, ...priorityFlagsOf(o)];
+        return `${residentName(o.residentId)} (Room ${roomOf(o.residentId)}): ${o.text} [${allFlags.join(", ")}]`;
+      }),
     });
   }
   for (const cat of CATEGORIES) {
-    const inCat = obs.filter((o) => o.category === cat);
+    const inCat = obs.filter((o) => o.category === cat && !isPriorityObs(o));
     if (inCat.length === 0) continue;
     sections.push({
       heading: `${cat} — ${inCat.length} note${inCat.length > 1 ? "s" : ""}`,

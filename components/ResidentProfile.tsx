@@ -1,11 +1,26 @@
 "use client";
 
-import { DemoBanner, DementiaBadge, SectionCard, staffName, type ScreenProps } from "./common";
+import { useState } from "react";
+import { DemoBanner, DementiaBadge, PriorityBadge, SectionCard, staffName, type ScreenProps } from "./common";
 import { fmtDateTime, isOverdue } from "../lib/types";
-import { observationsForResident, tasksForResident } from "../lib/store";
+import { logAudit, observationsForResident, tasksForResident } from "../lib/store";
+import { priorityFlagsOf } from "../lib/store";
 
 /** Screen 3 — Resident profile: identification, recent notes, outstanding actions, dementia care. */
-export default function ResidentProfile({ db, session, go, residentId }: ScreenProps & { residentId: string }) {
+export default function ResidentProfile({ db, update, session, go, residentId }: ScreenProps & { residentId: string }) {
+  // Two-tap delete: first tap arms the button, second tap deletes the note.
+  const [deleteArmed, setDeleteArmed] = useState<string | null>(null);
+
+  function deleteObservation(id: string) {
+    update((d) => {
+      const idx = d.observations.findIndex((x) => x.id === id);
+      if (idx < 0) return;
+      const [removed] = d.observations.splice(idx, 1);
+      const name = d.residents.find((r) => r.id === removed.residentId)?.name ?? "Unknown resident";
+      logAudit(d, session.staffId, "Deleted observation", `${removed.category} note for ${name} deleted.`);
+    });
+    setDeleteArmed(null);
+  }
   const resident = db.residents.find((r) => r.id === residentId);
   if (!resident) {
     return (
@@ -102,14 +117,56 @@ export default function ResidentProfile({ db, session, go, residentId }: ScreenP
               <li key={o.id} className="list-group-item px-0" data-testid={`observation-row-${o.id}`}>
                 <span className="badge text-bg-light">{o.category}</span>
                 {o.dementiaFlags.length > 0 && <DementiaBadge />}
+                {priorityFlagsOf(o).length > 0 && <PriorityBadge />}
                 <br />
                 {o.text}
                 {o.dementiaFlags.length > 0 && (
                   <div className="small text-muted">Flags: {o.dementiaFlags.join(", ")}</div>
                 )}
+                {priorityFlagsOf(o).length > 0 && (
+                  <div className="small text-muted">Needs attention: {priorityFlagsOf(o).join(", ")}</div>
+                )}
                 <div className="text-muted small">
                   {staffName(db, o.staffId)} · {fmtDateTime(o.createdAt)}
                   {o.editedAt ? ` · edited ${fmtDateTime(o.editedAt)}` : ""}
+                </div>
+                <div className="d-flex gap-2 mt-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary"
+                    data-testid={`obs-edit-${o.id}`}
+                    onClick={() => go({ name: "record", residentId: o.residentId, editObservationId: o.id })}
+                  >
+                    Edit
+                  </button>
+                  {deleteArmed === o.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        data-testid={`obs-delete-confirm-${o.id}`}
+                        onClick={() => deleteObservation(o.id)}
+                      >
+                        Tap again to delete
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => setDeleteArmed(null)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-danger"
+                      data-testid={`obs-delete-${o.id}`}
+                      onClick={() => setDeleteArmed(o.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
