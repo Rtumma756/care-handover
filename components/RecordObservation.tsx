@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { DemoBanner, DementiaBadge, StepHero, staffName, type ScreenProps } from "./common";
 import { CATEGORIES, DEMENTIA_FLAGS, PRIORITY_FLAGS, uid, type Category } from "../lib/types";
 import { isDementiaObs, logAudit } from "../lib/store";
-import { logVoiceEvent } from "../lib/voice-diag";
+import { getVoiceDiag, logVoiceEvent, type VoiceDiagEvent } from "../lib/voice-diag";
 import { micBlockedMessage, needsPushToTalk } from "../lib/voice-env";
 
 /**
@@ -13,13 +13,19 @@ import { micBlockedMessage, needsPushToTalk } from "../lib/voice-env";
  * Voice uses the free Web Speech API built into the browser (no key, no service).
  */
 
-/** Minimal shape of a SpeechRecognition instance (standard or webkit-prefixed). */
+/** Minimal shape of a SpeechRecognition instance (standard or webkit-prefixed).
+ * NOTE: in the real Web Speech API, `isFinal` lives on the RESULT
+ * (SpeechRecognitionResult), never on the alternative — the alternative
+ * carries only transcript + confidence. Reading res[0].isFinal always
+ * yields undefined, so every result looked interim and final text never
+ * reached the note box (Dec 2: Speak showed "Heard:" live, then nothing
+ * was ever saved). */
 interface SpeechRec {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
   onstart: (() => void) | null;
-  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string; isFinal: boolean }>> }) => void) | null;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -60,6 +66,9 @@ export default function RecordObservation({
   const [heardSoFar, setHeardSoFar] = useState("");
   /** Hint shown while listening with no result yet (e.g. after 6s of silence). */
   const [listenHint, setListenHint] = useState("");
+  /** Last Speak events from the on-device diag log, shown on screen so a
+   * failed Speak leaves evidence the caregiver can read (no console). */
+  const [diagEvents, setDiagEvents] = useState<VoiceDiagEvent[]>([]);
   const recRef = useRef<unknown>(null);
   // Refs the auto-restart loop reads — state alone is stale inside onend.
   const wantListeningRef = useRef(false);
@@ -94,6 +103,7 @@ export default function RecordObservation({
       (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
     setVoiceSupported(!!SR);
     pushToTalkRef.current = needsPushToTalk();
+    refreshDiag();
     return () => {
       // Stop any recognition still running when leaving the screen.
       wantListeningRef.current = false;
@@ -109,6 +119,28 @@ export default function RecordObservation({
       }
     };
   }, []);
+
+  /** Re-read the last Speak events from the on-device diag log into the
+   * on-screen status list. Diagnostics must never break the feature. */
+  function refreshDiag() {
+    try {
+      setDiagEvents(getVoiceDiag().filter((e) => e.area === "speak").slice(-6));
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Short name of the most recent Speak diag event, for the plain-language
+   * note shown when a session ends with nothing captured. */
+  function lastSpeakReason(): string {
+    try {
+      const evs = getVoiceDiag().filter((e) => e.area === "speak");
+      const last = evs[evs.length - 1];
+      return last ? `${last.kind}${last.detail ? `: ${last.detail}` : ""}` : "no events";
+    } catch {
+      return "no events";
+    }
+  }
 
   function clearListenTimers() {
     if (restartTimerRef.current !== null) {
@@ -142,8 +174,10 @@ export default function RecordObservation({
     }
     setListening(false);
     setListenHint("");
+    setHeardSoFar("");
     logVoiceEvent("speak", "stop", message ?? (heardAnythingRef.current ? "heard something" : "heard nothing"));
     if (message) setVoiceNote(message);
+    refreshDiag();
   }
 
   /** Push-to-talk path (iOS/Safari): a session ended. No timer restart —
@@ -156,12 +190,18 @@ export default function RecordObservation({
     stopPrimer();
     setListening(false);
     setListenHint("");
+    setHeardSoFar("");
+    // Read the reason BEFORE logging session-end, so the note names the
+    // recognition event that ended the session (e.g. "onend: never-started"),
+    // not the app's own bookkeeping entry.
+    const reason = lastSpeakReason();
     logVoiceEvent("speak", "session-end", heardAnythingRef.current ? "heard something" : "heard nothing");
     setVoiceNote(
       textRef.current.trim()
         ? "Tap the mic to add more to the note."
-        : "Didn't hear anything — tap the mic to try again.",
+        : `Didn't hear anything — tap the mic to try again. (Voice status: ${reason})`,
     );
+    refreshDiag();
   }
 
   /**
@@ -253,7 +293,9 @@ export default function RecordObservation({
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         if (!res[0]) continue;
-        if (res[0].isFinal) finalText += res[0].transcript;
+        // isFinal is on the RESULT, not the alternative (see the interface
+        // note above) — res[0].isFinal is always undefined in a real browser.
+        if (res.isFinal) finalText += res[0].transcript;
         else interim += res[0].transcript;
       }
       if (interim.trim()) setHeardSoFar(interim.trim());
@@ -561,6 +603,25 @@ export default function RecordObservation({
                 {voiceNote}
               </p>
             )}
+            <details className="small mt-1" data-testid="obs-voice-diag" onToggle={refreshDiag}>
+              <summary className="text-muted">Voice status — what Speak heard</summary>
+              {diagEvents.length === 0 ? (
+                <p className="text-muted mb-0 mt-1">No Speak attempts yet on this device.</p>
+              ) : (
+                <ul className="text-muted mb-0 mt-1 ps-3">
+                  {diagEvents.map((e, i) => (
+                    <li key={`${e.t}-${i}`}>
+                      {new Date(e.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })} ·{" "}
+                      {e.kind}
+                      {e.detail ? ` — ${e.detail}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-muted mb-0">
+                If Speak hears nothing, this list shows why — share it when reporting a problem.
+              </p>
+            </details>
             <p className="small text-muted mt-1 mb-0" data-testid="obs-speak-privacy">
               Speak uses your browser's built-in speech recognition — in Chrome, audio is sent to
               Google to transcribe it. Voice-note recordings stay on this device.
