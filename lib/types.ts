@@ -98,6 +98,20 @@ export interface Observation {
 
 export type TaskStatus = "open" | "in-progress" | "done";
 
+/** One step in a task's life, oldest first in `CareTask.history`: created,
+ *  carried forward at a handover, accepted, reassigned, completed…
+ *  This is what the supervisor's task-history view renders, and what makes
+ *  a task "carried forward" — a "Carried forward" event with a shiftId. */
+export interface TaskHistoryEvent {
+  id: string;
+  at: string; // ISO
+  actorId: string;
+  action: string;
+  detail: string;
+  /** Shift the task was carried INTO (only on "Carried forward" events). */
+  shiftId?: string;
+}
+
 export interface CareTask {
   id: string;
   residentId: string;
@@ -110,6 +124,12 @@ export interface CareTask {
   createdAt: string;
   completedAt?: string;
   acceptedAt?: string;
+  /** Shift in effect when the task was created (the creator's session shift). */
+  originShiftId: string;
+  /** Full lifecycle, oldest first — the complete history the supervisor sees. */
+  history: TaskHistoryEvent[];
+  /** What the completing caregiver did — the action note recorded on completion. */
+  completedNote?: string;
 }
 
 export interface Handover {

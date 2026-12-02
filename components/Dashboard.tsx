@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { DemoBanner, PriorityBadge, SectionCard, StepHero, staffName, roomOf, shiftName, type ScreenProps } from "./common";
 import { fmtTime, isOverdue } from "../lib/types";
-import { isDementiaObs, latestPendingHandover, observationsForShift, priorityFlagsOf } from "../lib/store";
+import { carriedForwardTasks, isDementiaObs, latestPendingHandover, observationsForShift, priorityFlagsOf } from "../lib/store";
 
 /** Screen 2 — Dashboard: residents, new observations, open tasks, pending handovers. */
 export default function Dashboard({ db, session, go }: ScreenProps) {
@@ -14,6 +14,7 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
   const newObs = observationsForShift(db, session.shiftId);
   const pending = latestPendingHandover(db);
   const overdue = openTasks.filter((t) => isOverdue(t));
+  const carried = carriedForwardTasks(db);
   const q = residentQuery.trim().toLowerCase();
   const visibleResidents = q
     ? db.residents.filter((r) => r.name.toLowerCase().includes(q) || r.room.includes(q))
@@ -75,6 +76,16 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
           left notes and open tasks.{" "}
           <button type="button" className="btn btn-sm btn-primary ms-1" onClick={() => go({ name: "incoming" })}>
             Review it
+          </button>
+        </div>
+      )}
+
+      {carried.length > 0 && (
+        <div className="alert alert-warning py-2" data-testid="dash-carried-forward">
+          <strong>{carried.length} task{carried.length > 1 ? "s" : ""} carried forward from earlier shifts {carried.length > 1 ? "are" : "is"} still outstanding.</strong>{" "}
+          Nothing is lost between shifts — review them on the Incoming screen.{" "}
+          <button type="button" className="btn btn-sm btn-outline-warning ms-1" onClick={() => go({ name: "incoming" })}>
+            Review
           </button>
         </div>
       )}

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { DemoBanner, SectionCard, residentName, roomOf, staffName, type ScreenProps } from "./common";
+import { DemoBanner, SectionCard, residentName, roomOf, shiftName, staffName, type ScreenProps } from "./common";
 import { fmtDateTime, isOverdue, uid, type TaskStatus } from "../lib/types";
-import { logAudit } from "../lib/store";
+import { addTaskHistory, carriedShiftsOf, logAudit } from "../lib/store";
 
 /** Screen 5 — Task management: assign owner, due time, status, escalation. */
 export default function TaskManager({ db, update, session, go }: ScreenProps) {
@@ -31,6 +31,13 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
       if (!task) return;
       task.status = status;
       if (status === "done") task.completedAt = new Date().toISOString();
+      if (status === "in-progress") {
+        task.acceptedAt = new Date().toISOString();
+        addTaskHistory(task, session.staffId, "Accepted", `${task.title} — accepted.`);
+      }
+      if (status === "done") {
+        addTaskHistory(task, session.staffId, "Completed", `${task.title} — marked done.`);
+      }
       logAudit(
         d,
         session.staffId,
@@ -40,11 +47,24 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
     });
   }
 
+  function reassign(t: (typeof db.tasks)[number], newOwnerId: string) {
+    if (newOwnerId === t.ownerId) return;
+    update((d) => {
+      const task = d.tasks.find((x) => x.id === t.id);
+      if (!task) return;
+      const from = staffName(d, task.ownerId);
+      task.ownerId = newOwnerId;
+      addTaskHistory(task, session.staffId, "Reassigned", `${task.title} — reassigned from ${from} to ${staffName(d, newOwnerId)}.`);
+      logAudit(d, session.staffId, "Reassigned task", `${task.title} — ${residentName(d, task.residentId)}, now ${staffName(d, newOwnerId)}.`);
+    });
+  }
+
   function toggleEscalate(t: (typeof db.tasks)[number]) {
     update((d) => {
       const task = d.tasks.find((x) => x.id === t.id);
       if (!task) return;
       task.escalated = !task.escalated;
+      addTaskHistory(task, session.staffId, task.escalated ? "Escalated" : "Removed escalation", `${task.title} — ${task.escalated ? "escalated" : "escalation removed"}.`);
       logAudit(
         d,
         session.staffId,
@@ -58,17 +78,28 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
     if (!title.trim() || !due) return;
     const dueAt = new Date(due).toISOString();
     update((d) => {
-      d.tasks.push({
+      const task = {
         id: uid("task"),
         residentId,
         title: title.trim(),
         ownerId,
         dueAt,
-        status: "open",
+        status: "open" as const,
         escalated: false,
         createdBy: session.staffId,
         createdAt: new Date().toISOString(),
-      });
+        originShiftId: session.shiftId,
+        history: [
+          {
+            id: uid("tev"),
+            at: new Date().toISOString(),
+            actorId: session.staffId,
+            action: "Created",
+            detail: `${title.trim()} — created.`,
+          },
+        ],
+      };
+      d.tasks.push(task);
       logAudit(d, session.staffId, "Created task", `${title.trim()} — ${residentName(d, residentId)}, owner ${staffName(d, ownerId)}.`);
     });
     setCreatedMsg(`Task created for ${residentName(db, residentId)}.`);
@@ -176,6 +207,35 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
                 {residentName(db, t.residentId)} (Room {roomOf(db, t.residentId)}) · Owner: {staffName(db, t.ownerId)} · due {fmtDateTime(t.dueAt)}
                 {t.escalated && <span className="badge text-bg-danger ms-1">Escalated</span>}
               </div>
+              <div className="small text-muted">
+                From {shiftName(db, t.originShiftId)} shift · {staffName(db, t.createdBy)}
+                {carriedShiftsOf(t).length > 0 &&
+                  ` · Carried through ${carriedShiftsOf(t).length} shift${carriedShiftsOf(t).length > 1 ? "s" : ""} (${carriedShiftsOf(t).map((s) => shiftName(db, s)).join(", ")})`}
+              </div>
+              {t.status === "done" && t.completedNote && (
+                <div className="small text-muted">What was done: {t.completedNote}</div>
+              )}
+              {t.status !== "done" && (
+                <div className="d-flex gap-2 mt-2 align-items-center">
+                  <label className="small text-muted mb-0" htmlFor={`reassign-${t.id}`}>Reassign to</label>
+                  <select
+                    id={`reassign-${t.id}`}
+                    data-testid="task-reassign"
+                    data-task-id={t.id}
+                    className="form-select form-select-sm w-auto"
+                    value={t.ownerId}
+                    onChange={(e) => reassign(t, e.target.value)}
+                  >
+                    {db.staff
+                      .filter((s) => s.role === "caregiver")
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
               <div className="d-flex gap-2 mt-2 flex-wrap">
                 {t.status === "open" && (
                   <button type="button" className="btn btn-sm btn-outline-primary" data-testid="task-start" onClick={() => setStatus(t, "in-progress")}>

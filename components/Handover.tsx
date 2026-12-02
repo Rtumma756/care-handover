@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { DemoBanner, SectionCard, StepHero, staffName, shiftName, type ScreenProps } from "./common";
+import { DemoBanner, SectionCard, StepHero, shiftName, staffName, type ScreenProps } from "./common";
 import { uid } from "../lib/types";
-import { buildSummary, logAudit, observationsForShift } from "../lib/store";
+import { addTaskHistory, buildSummary, logAudit, nextShiftId, observationsForShift } from "../lib/store";
 import VoiceRecorder, { type AttachedVoiceNote } from "./VoiceRecorder";
 import VoiceNotePlayer from "./VoiceNotePlayer";
 import { fmtVoiceSeconds } from "../lib/voice-store";
@@ -47,6 +47,7 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
   function confirmHandover() {
     const wasFollowUp = isFollowUp;
     const voice = pendingVoice;
+    const nextShift = nextShiftId(session.shiftId);
     update((d) => {
       d.handovers.push({
         id: uid("ho"),
@@ -59,6 +60,20 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
           ? { voiceNoteId: voice.id, voiceNoteSeconds: voice.seconds, voiceNoteMime: voice.mime }
           : {}),
       });
+      // Carry-forward: every open task in this handover stays outstanding
+      // for the next shift — record it on the task's history so it is
+      // never silently lost, and so the supervisor can see the whole chain.
+      for (const t of openTasks) {
+        const task = d.tasks.find((x) => x.id === t.id);
+        if (!task) continue;
+        addTaskHistory(
+          task,
+          session.staffId,
+          "Carried forward",
+          `Carried forward from the ${shiftName(d, session.shiftId)} shift handover — still open for the ${shiftName(d, nextShift)} shift.`,
+          nextShift,
+        );
+      }
       logAudit(
         d,
         session.staffId,
@@ -138,6 +153,13 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
           </p>
           <VoiceRecorder onNoteChange={setPendingVoice} />
         </SectionCard>
+      )}
+
+      {openTasks.length > 0 && (
+        <p className="text-muted small" data-testid="handover-carry-note">
+          {openTasks.length} open task{openTasks.length > 1 ? "s" : ""} will carry forward to the{" "}
+          {shiftName(db, nextShiftId(session.shiftId))} shift — they stay visible until they are done.
+        </p>
       )}
 
       {!confirmed && !alreadyDone && (

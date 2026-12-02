@@ -1,9 +1,60 @@
 // Client-side data layer: localStorage only. No server, no account, no key.
 // Every mutation appends an audit event (spec: audit history).
 
-import type { AuditEvent, DB, Handover, Observation, CareTask } from "./types";
+import type { AuditEvent, CareTask, DB, Handover, Observation } from "./types";
 import { CATEGORIES, DB_KEY, uid } from "./types";
 import { buildSeed } from "./seed";
+
+/** Shift order, for carry-forward: Day → Evening → Night → Day. */
+export const SHIFT_ORDER = ["day", "evening", "night"] as const;
+
+export function nextShiftId(shiftId: string): string {
+  const i = (SHIFT_ORDER as readonly string[]).indexOf(shiftId);
+  return SHIFT_ORDER[(i + 1) % SHIFT_ORDER.length] ?? "day";
+}
+
+/** Which shift a time falls in (same windows as shiftWindowStart). */
+export function shiftIdForTime(d: Date): string {
+  const h = d.getHours();
+  if (h >= 7 && h < 15) return "day";
+  if (h >= 15 && h < 23) return "evening";
+  return "night";
+}
+
+/** Append one step to a task's lifecycle history (mutates the draft task). */
+export function addTaskHistory(
+  task: CareTask,
+  actorId: string,
+  action: string,
+  detail: string,
+  shiftId?: string,
+): void {
+  if (!Array.isArray(task.history)) task.history = [];
+  task.history.push({
+    id: uid("tev"),
+    at: new Date().toISOString(),
+    actorId,
+    action,
+    detail,
+    ...(shiftId ? { shiftId } : {}),
+  });
+}
+
+/** Shifts this task has been carried into, oldest first (from its history). */
+export function carriedShiftsOf(task: CareTask): string[] {
+  return (task.history ?? [])
+    .filter((e) => e.action === "Carried forward" && e.shiftId)
+    .map((e) => e.shiftId as string);
+}
+
+/** Open tasks that have been carried forward at least once — the outstanding
+ *  items from earlier shifts that must never silently disappear. */
+export function carriedForwardTasks(db: DB): CareTask[] {
+  return db.tasks
+    .filter((t) => t.status !== "done" && carriedShiftsOf(t).length > 0)
+    .slice()
+    .sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt));
+}
 
 export function loadDB(): DB {
   if (typeof window === "undefined") return buildSeed();
@@ -24,6 +75,43 @@ export function loadDB(): DB {
       if (!Array.isArray(o.priorityFlags)) o.priorityFlags = [];
       if (typeof o.dementiaRelated !== "boolean") {
         o.dementiaRelated = (o.dementiaFlags ?? []).length > 0;
+      }
+    }
+    // Tasks saved before carry-forward existed have no originShiftId or
+    // history — rebuild them from what is on file so a task never loses
+    // its origin. A task created before any handover has no carry events,
+    // which is correct: it was never carried.
+    for (const t of parsed.tasks ?? []) {
+      if (!t.originShiftId) t.originShiftId = shiftIdForTime(new Date(t.createdAt));
+      if (!Array.isArray(t.history)) {
+        const evs: CareTask["history"] = [
+          {
+            id: uid("tev"),
+            at: t.createdAt,
+            actorId: t.createdBy,
+            action: "Created",
+            detail: `${t.title} — created.`,
+          },
+        ];
+        if (t.acceptedAt) {
+          evs.push({
+            id: uid("tev"),
+            at: t.acceptedAt,
+            actorId: t.ownerId,
+            action: "Accepted",
+            detail: `${t.title} — accepted.`,
+          });
+        }
+        if (t.status === "done" && t.completedAt) {
+          evs.push({
+            id: uid("tev"),
+            at: t.completedAt,
+            actorId: t.ownerId,
+            action: "Completed",
+            detail: `${t.title} — marked done.`,
+          });
+        }
+        t.history = evs.sort((a, b) => +new Date(a.at) - +new Date(b.at));
       }
     }
     return parsed;

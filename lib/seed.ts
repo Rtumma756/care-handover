@@ -176,6 +176,12 @@ export function buildSeed(): DB {
       escalated: false,
       createdBy: "staff-3",
       createdAt: hoursAgo(9),
+      originShiftId: "evening",
+      history: [
+        { id: uid("tev"), at: hoursAgo(9), actorId: "staff-3", action: "Created", detail: "Keep the evening calm — warm lights, quiet lounge after 5 pm — created." },
+        // Carried by the seeded evening handover (ho-seed-1) into the Night shift.
+        { id: uid("tev"), at: hoursAgo(6), actorId: "staff-3", action: "Carried forward", detail: "Carried forward from the Evening shift handover — still open for the Night shift.", shiftId: "night" },
+      ],
     },
     {
       id: "task-seed-2",
@@ -187,6 +193,11 @@ export function buildSeed(): DB {
       escalated: false,
       createdBy: "staff-3",
       createdAt: hoursAgo(10),
+      originShiftId: "evening",
+      history: [
+        { id: uid("tev"), at: hoursAgo(10), actorId: "staff-3", action: "Created", detail: "Offer water every hour — only half a lunch eaten — created." },
+        { id: uid("tev"), at: hoursAgo(6), actorId: "staff-3", action: "Carried forward", detail: "Carried forward from the Evening shift handover — still open for the Night shift.", shiftId: "night" },
+      ],
     },
     {
       id: "task-seed-3",
@@ -198,6 +209,11 @@ export function buildSeed(): DB {
       escalated: true,
       createdBy: "staff-5",
       createdAt: hoursAgo(8),
+      originShiftId: "night",
+      history: [
+        { id: uid("tev"), at: hoursAgo(8), actorId: "staff-5", action: "Created", detail: "Check on her twice during the night — woke confused at 2 am — created." },
+        { id: uid("tev"), at: hoursAgo(8), actorId: "staff-5", action: "Escalated", detail: "Check on her twice during the night — woke confused at 2 am — escalated." },
+      ],
     },
     {
       id: "task-seed-4",
@@ -209,6 +225,10 @@ export function buildSeed(): DB {
       escalated: false,
       createdBy: "staff-2",
       createdAt: hoursAgo(3),
+      originShiftId: "day",
+      history: [
+        { id: uid("tev"), at: hoursAgo(3), actorId: "staff-2", action: "Created", detail: "Try a shower again tomorrow morning, mid-morning works best — created." },
+      ],
     },
     {
       id: "task-seed-5",
@@ -221,6 +241,12 @@ export function buildSeed(): DB {
       createdBy: "staff-5",
       createdAt: hoursAgo(7),
       completedAt: hoursAgo(2),
+      originShiftId: "night",
+      history: [
+        { id: uid("tev"), at: hoursAgo(7), actorId: "staff-5", action: "Created", detail: "Walk to the lounge with the walker after lunch — created." },
+        { id: uid("tev"), at: hoursAgo(2), actorId: "staff-4", action: "Completed", detail: "Walk to the lounge with the walker after lunch — marked done." },
+      ],
+      completedNote: "Walked to the lounge after lunch, steady the whole way.",
     },
   ];
 
