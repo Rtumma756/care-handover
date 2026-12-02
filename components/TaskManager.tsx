@@ -14,6 +14,8 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
   const [ownerId, setOwnerId] = useState(session.staffId);
   const [due, setDue] = useState("");
   const [createdMsg, setCreatedMsg] = useState("");
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [note, setNote] = useState("");
 
   const openTasks = db.tasks.filter((t) => t.status !== "done");
   const shown = db.tasks
@@ -45,6 +47,26 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
         `${task.title} — ${residentName(d, task.residentId)} → ${status}.`,
       );
     });
+  }
+
+  function confirmDone(t: (typeof db.tasks)[number]) {
+    const doneNote = note.trim();
+    update((d) => {
+      const task = d.tasks.find((x) => x.id === t.id);
+      if (!task) return;
+      task.status = "done";
+      task.completedAt = new Date().toISOString();
+      if (doneNote) task.completedNote = doneNote;
+      addTaskHistory(
+        task,
+        session.staffId,
+        "Completed",
+        doneNote ? `${task.title} — marked done. What was done: ${doneNote}` : `${task.title} — marked done.`,
+      );
+      logAudit(d, session.staffId, "Completed task", `${task.title} — ${residentName(d, task.residentId)}${doneNote ? `. ${doneNote}` : ""}.`);
+    });
+    setCompletingId(null);
+    setNote("");
   }
 
   function reassign(t: (typeof db.tasks)[number], newOwnerId: string) {
@@ -236,6 +258,27 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
                   </select>
                 </div>
               )}
+              {completingId === t.id ? (
+                <div className="mt-2">
+                  <label className="form-label small mb-1" htmlFor={`task-note-${t.id}`}>What did you do? (optional)</label>
+                  <input
+                    id={`task-note-${t.id}`}
+                    data-testid="task-done-note"
+                    className="form-control form-control-sm mb-2"
+                    placeholder="e.g. Offered water at 4 pm, drank half a glass"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                  <div className="d-flex gap-2">
+                    <button type="button" className="btn btn-sm btn-success" data-testid="task-done-confirm" onClick={() => confirmDone(t)}>
+                      Confirm done
+                    </button>
+                    <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { setCompletingId(null); setNote(""); }}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <div className="d-flex gap-2 mt-2 flex-wrap">
                 {t.status === "open" && (
                   <button type="button" className="btn btn-sm btn-outline-primary" data-testid="task-start" onClick={() => setStatus(t, "in-progress")}>
@@ -243,7 +286,7 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
                   </button>
                 )}
                 {t.status !== "done" && (
-                  <button type="button" className="btn btn-sm btn-success" data-testid="task-complete" onClick={() => setStatus(t, "done")}>
+                  <button type="button" className="btn btn-sm btn-success" data-testid="task-complete" onClick={() => setCompletingId(t.id)}>
                     Mark done
                   </button>
                 )}
@@ -259,6 +302,7 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
                 )}
                 {t.status === "done" && <span className="small text-muted">Done {t.completedAt ? fmtDateTime(t.completedAt) : ""}</span>}
               </div>
+              )}
             </li>
           ))}
         </ul>
