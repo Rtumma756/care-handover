@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DB, Session } from "../lib/types";
 import { loadDB, resetDemo, saveDB } from "../lib/store";
+import { clearAllVoiceNotes } from "../lib/voice-store";
 import type { View } from "../components/common";
 import { Stepper } from "../components/common";
 import Login from "../components/Login";
@@ -64,6 +65,8 @@ export default function Home() {
 
   function doReset() {
     if (window.confirm("Reset the demo? All notes, tasks and handovers you added will be removed.")) {
+      // The audio blobs live in IndexedDB, not localStorage — clear them too.
+      clearAllVoiceNotes().catch(() => undefined);
       setDb(resetDemo());
       setView({ name: "dashboard" });
     }

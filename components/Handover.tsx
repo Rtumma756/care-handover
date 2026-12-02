@@ -4,6 +4,9 @@ import { useState } from "react";
 import { DemoBanner, SectionCard, StepHero, staffName, shiftName, type ScreenProps } from "./common";
 import { uid } from "../lib/types";
 import { buildSummary, logAudit, observationsForShift } from "../lib/store";
+import VoiceRecorder, { type AttachedVoiceNote } from "./VoiceRecorder";
+import VoiceNotePlayer from "./VoiceNotePlayer";
+import { fmtVoiceSeconds } from "../lib/voice-store";
 
 /** Screen 6 — Shift handover: consolidated observations, unresolved tasks, outgoing confirmation.
  * One handover per caregiver per shift. If notes are recorded after the handover was sent,
@@ -15,6 +18,9 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
   // once the update lands, latestHo below includes the handover just sent,
   // so isFollowUp flips true even for a first (full) handover.
   const [sentFollowUp, setSentFollowUp] = useState(false);
+  // Voice note recorded for the handover about to be sent (not yet saved —
+  // the audio blob is already in IndexedDB; this just attaches it).
+  const [pendingVoice, setPendingVoice] = useState<AttachedVoiceNote | null>(null);
   const allMyObs = observationsForShift(db, session.shiftId);
   const openTasks = db.tasks.filter((t) => t.status !== "done");
   const myHandovers = db.handovers
@@ -40,6 +46,7 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
 
   function confirmHandover() {
     const wasFollowUp = isFollowUp;
+    const voice = pendingVoice;
     update((d) => {
       d.handovers.push({
         id: uid("ho"),
@@ -48,14 +55,18 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
         createdAt: new Date().toISOString(),
         observationIds: obsToSend.map((o) => o.id),
         taskIds: openTasks.map((t) => t.id),
+        ...(voice
+          ? { voiceNoteId: voice.id, voiceNoteSeconds: voice.seconds, voiceNoteMime: voice.mime }
+          : {}),
       });
       logAudit(
         d,
         session.staffId,
         isFollowUp ? "Sent follow-up handover" : "Confirmed handover",
-        `${shiftName(d, session.shiftId)} shift ${isFollowUp ? "follow-up handover" : "handover"} created — ${obsToSend.length} observations, ${openTasks.length} open tasks.`,
+        `${shiftName(d, session.shiftId)} shift ${isFollowUp ? "follow-up handover" : "handover"} created — ${obsToSend.length} observations, ${openTasks.length} open tasks${voice ? `, voice note ${fmtVoiceSeconds(voice.seconds)}` : ""}.`,
       );
     });
+    setPendingVoice(null);
     setSentFollowUp(wasFollowUp);
     setConfirmed(true);
   }
@@ -103,6 +114,31 @@ export default function Handover({ db, update, session, go }: ScreenProps) {
           </SectionCard>
         ))}
       </div>
+
+      {/* Voice note attached to the handover just sent (or the latest one). */}
+      {latestHo?.voiceNoteId && (
+        <SectionCard title="Voice note for the next shift" testId="handover-voice-note-card">
+          <VoiceNotePlayer
+            voiceNoteId={latestHo.voiceNoteId}
+            seconds={latestHo.voiceNoteSeconds}
+            testId="handover-voice-note"
+          />
+          <p className="small text-muted mt-2 mb-0">
+            From {staffName(db, latestHo.outgoingStaffId)} ·{" "}
+            {new Date(latestHo.createdAt).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" })}
+          </p>
+        </SectionCard>
+      )}
+
+      {!confirmed && !alreadyDone && (
+        <SectionCard title="Voice note — optional" testId="handover-voice-recorder-card">
+          <p className="small text-muted mb-2">
+            Record a quick voice note for the next shift — it goes with this handover, and they can listen before
+            they acknowledge it.
+          </p>
+          <VoiceRecorder onNoteChange={setPendingVoice} />
+        </SectionCard>
+      )}
 
       {!confirmed && !alreadyDone && (
         <button

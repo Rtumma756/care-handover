@@ -10,6 +10,18 @@ import { logAudit } from "../lib/store";
  * dementia prompts, review and confirmation before saving.
  * Voice uses the free Web Speech API built into the browser (no key, no service).
  */
+
+/** Minimal shape of a SpeechRecognition instance (standard or webkit-prefixed). */
+interface SpeechRec {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string; isFinal: boolean }>> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
 export default function RecordObservation({ db, update, session, go, residentId }: ScreenProps & { residentId?: string }) {
   const [selectedResident, setSelectedResident] = useState(residentId ?? db.residents[0]?.id ?? "");
   const [category, setCategory] = useState<Category>("General");
@@ -20,82 +32,192 @@ export default function RecordObservation({ db, update, session, go, residentId 
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
   const [voiceSupported, setVoiceSupported] = useState<boolean | null>(null);
+  /** What has been heard so far in this listening session (interim text, live). */
+  const [heardSoFar, setHeardSoFar] = useState("");
+  /** Hint shown while listening with no result yet (e.g. after 6s of silence). */
+  const [listenHint, setListenHint] = useState("");
   const recRef = useRef<unknown>(null);
+  // Refs the auto-restart loop reads — state alone is stale inside onend.
+  const wantListeningRef = useRef(false);
+  const heardAnythingRef = useRef(false);
+  const restartsRef = useRef(0);
+  const restartTimerRef = useRef<number | null>(null);
+  const silenceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const SR =
       (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
     setVoiceSupported(!!SR);
+    return () => {
+      // Stop any recognition still running when leaving the screen.
+      wantListeningRef.current = false;
+      if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
+      if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current);
+      try {
+        (recRef.current as { stop?: () => void } | null)?.stop?.();
+      } catch {
+        // already stopped
+      }
+    };
   }, []);
+
+  function clearListenTimers() {
+    if (restartTimerRef.current !== null) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+  }
+
+  function stopListening(message?: string) {
+    wantListeningRef.current = false;
+    clearListenTimers();
+    try {
+      (recRef.current as { stop?: () => void } | null)?.stop?.();
+    } catch {
+      // already stopped
+    }
+    setListening(false);
+    setListenHint("");
+    if (message) setVoiceNote(message);
+  }
+
+  function startRecognition() {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRec;
+      webkitSpeechRecognition?: new () => SpeechRec;
+    };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setVoiceNote("Voice isn't available in this browser — type the note instead.");
+      setListening(false);
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang = "en-CA";
+    rec.interimResults = true;
+    // Continuous mode + the restart loop below: iOS Safari ignores
+    // `continuous` and ends recognition after the first short pause, so a
+    // single session is not enough — see the diagnosis in toggleListening.
+    rec.continuous = true;
+    rec.onresult = (e) => {
+      heardAnythingRef.current = true;
+      setListenHint("");
+      if (silenceTimerRef.current !== null) {
+        window.clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = null;
+      }
+      let interim = "";
+      let finalText = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (!res[0]) continue;
+        if (res[0].isFinal) finalText += res[0].transcript;
+        else interim += res[0].transcript;
+      }
+      if (interim.trim()) setHeardSoFar(interim.trim());
+      if (finalText.trim()) {
+        setHeardSoFar("");
+        setText((prev) => (prev ? `${prev} ${finalText.trim()}` : finalText.trim()));
+      }
+    };
+    rec.onerror = (e) => {
+      // Errors that mean "stop for good" vs "keep trying".
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        stopListening(
+          "Microphone is blocked — allow it in this browser's site settings, then tap the mic to try again.",
+        );
+      } else if (e.error === "network") {
+        stopListening("Speech needs a connection — check Wi-Fi or data and try again.");
+      } else if (e.error === "no-speech") {
+        // iOS ends a session on silence with no-speech. The restart loop
+        // below keeps listening; just tell the caregiver nothing came through.
+        setListenHint("Didn't hear anything yet — keep talking.");
+      } else if (e.error === "aborted") {
+        // Expected when we call stop() ourselves — stay quiet.
+      } else {
+        setListenHint(`Voice paused (${e.error}) — still listening.`);
+      }
+    };
+    rec.onend = () => {
+      // iOS Safari ends recognition after a short pause even in continuous
+      // mode. While the caregiver still wants to listen, restart it — that
+      // is what keeps a real sentence from being cut off mid-thought.
+      if (!wantListeningRef.current) {
+        setListening(false);
+        return;
+      }
+      if (restartsRef.current >= 20) {
+        stopListening("Voice stopped after several tries — tap the mic to listen again.");
+        return;
+      }
+      restartsRef.current += 1;
+      restartTimerRef.current = window.setTimeout(() => {
+        if (wantListeningRef.current) {
+          try {
+            startRecognition();
+          } catch {
+            stopListening("Voice couldn't start here — type the note instead.");
+          }
+        }
+      }, 200);
+    };
+    recRef.current = rec;
+    try {
+      rec.start();
+    } catch {
+      // start() throws if called twice in quick succession (iOS) — retry once.
+      restartTimerRef.current = window.setTimeout(() => {
+        if (!wantListeningRef.current) return;
+        try {
+          rec.start();
+        } catch {
+          stopListening("Voice couldn't start here — type the note instead.");
+        }
+      }, 300);
+    }
+  }
+
+  function toggleListening() {
+    if (listening) {
+      // Tapped Stop: if nothing was heard at all, say so plainly.
+      const heard = heardAnythingRef.current;
+      stopListening(heard ? undefined : "Didn't hear anything — try again, speaking a little closer to the phone.");
+      return;
+    }
+    // Diagnosis (Dec 1): the old code started a one-shot session
+    // (continuous: false) that iOS Safari ends after the first short pause —
+    // often before the caregiver has even started speaking — and it kept
+    // only final results, discarding interim text, while onend silently
+    // flipped the button back with no message. The result looked like voice
+    // detection simply didn't work: "Listening… speak now", then nothing.
+    // The fix: continuous mode + restart on end while listening, live
+    // interim text, and a plain message whenever nothing was heard.
+    wantListeningRef.current = true;
+    heardAnythingRef.current = false;
+    restartsRef.current = 0;
+    setHeardSoFar("");
+    setListenHint("");
+    setVoiceNote("");
+    setListening(true);
+    startRecognition();
+    // If nothing comes back after 6 seconds, say so — the caregiver should
+    // not have to guess whether the mic is hearing them.
+    silenceTimerRef.current = window.setTimeout(() => {
+      if (wantListeningRef.current && !heardAnythingRef.current) {
+        setListenHint("Still listening — speak now, a little louder or closer to the phone.");
+      }
+    }, 6000);
+  }
 
   const resident = db.residents.find((r) => r.id === selectedResident);
 
   function toggleFlag(flag: string) {
     setFlags((prev) => (prev.includes(flag) ? prev.filter((f) => f !== flag) : [...prev, flag]));
-  }
-
-  function toggleListening() {
-    const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string; isFinal: boolean }>> }) => void) | null;
-        onerror: ((e: { error: string }) => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string; isFinal: boolean }>> }) => void) | null;
-        onerror: ((e: { error: string }) => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Ctor) {
-      setVoiceNote("Voice isn't available in this browser — type the note instead.");
-      return;
-    }
-    if (listening) {
-      (recRef.current as { stop: () => void } | null)?.stop();
-      setListening(false);
-      return;
-    }
-    try {
-      const rec = new Ctor();
-      rec.lang = "en-CA";
-      rec.interimResults = true;
-      rec.continuous = false;
-      rec.onresult = (e) => {
-        let finalText = "";
-        for (let i = 0; i < e.results.length; i++) {
-          const res = e.results[i];
-          if (res[0]?.isFinal) finalText += res[0].transcript;
-        }
-        if (finalText.trim()) {
-          setText((prev) => (prev ? `${prev} ${finalText.trim()}` : finalText.trim()));
-        }
-      };
-      rec.onerror = (e) => {
-        setVoiceNote(`Voice didn't work (${e.error}). You can type the note instead.`);
-        setListening(false);
-      };
-      rec.onend = () => setListening(false);
-      recRef.current = rec;
-      rec.start();
-      setListening(true);
-      setVoiceNote("");
-    } catch {
-      setVoiceNote("Voice couldn't start here — type the note instead.");
-      setListening(false);
-    }
   }
 
   function save() {
@@ -177,23 +299,41 @@ export default function RecordObservation({ db, update, session, go, residentId 
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
-            <div className="d-flex gap-2 mt-2 align-items-center">
+            <div className="d-flex gap-2 mt-2 align-items-center flex-wrap">
               <button
                 type="button"
                 data-testid="obs-mic"
                 className={`btn ${listening ? "btn-danger" : "btn-outline-secondary"}`}
                 onClick={toggleListening}
               >
-                {listening ? "● Stop listening" : "🎙️ Speak instead"}
+                {listening ? "■ Stop listening" : "🎙️ Speak instead"}
               </button>
               {voiceSupported === false && (
                 <span className="small text-muted" data-testid="obs-voice-unsupported">
                   Voice isn't available in this browser — type the note instead.
                 </span>
               )}
-              {listening && <span className="small text-danger">Listening… speak now.</span>}
+              {listening && (
+                <span className="small text-danger d-flex align-items-center gap-1" data-testid="obs-listening">
+                  <span className="rec-dot" aria-hidden="true" /> Listening… speak now.
+                </span>
+              )}
             </div>
-            {voiceNote && <p className="small text-muted mt-1">{voiceNote}</p>}
+            {listening && heardSoFar && (
+              <p className="small text-primary mt-1 mb-0" data-testid="obs-heard-so-far">
+                Heard: {heardSoFar}
+              </p>
+            )}
+            {listening && listenHint && (
+              <p className="small text-muted mt-1 mb-0" data-testid="obs-listen-hint">
+                {listenHint}
+              </p>
+            )}
+            {voiceNote && (
+              <p className="small text-muted mt-1" data-testid="obs-voice-note">
+                {voiceNote}
+              </p>
+            )}
             <p className="small text-muted mt-1 mb-0">
               Voice uses your browser's free built-in speech recognition. Nothing is sent to a paid service.
             </p>

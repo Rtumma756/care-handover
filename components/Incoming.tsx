@@ -3,6 +3,7 @@
 import { DemoBanner, SectionCard, residentName, roomOf, staffName, shiftName, type ScreenProps } from "./common";
 import { fmtDateTime } from "../lib/types";
 import { buildSummary, latestPendingHandover, logAudit } from "../lib/store";
+import VoiceNotePlayer from "./VoiceNotePlayer";
 
 /** Screen 7 — Incoming shift: review the handover, acknowledge receipt, accept assigned tasks. */
 export default function Incoming({ db, update, session, go }: ScreenProps) {
@@ -84,6 +85,17 @@ export default function Incoming({ db, update, session, go }: ScreenProps) {
       <p className="text-muted">
         From {outgoing} · {shiftName(db, pending.shiftId)} shift · {fmtDateTime(pending.createdAt)}
       </p>
+
+      {pending.voiceNoteId && (
+        <SectionCard title="Voice note from the outgoing shift" testId="incoming-voice-note-card">
+          <VoiceNotePlayer
+            voiceNoteId={pending.voiceNoteId}
+            seconds={pending.voiceNoteSeconds}
+            testId="incoming-voice-note"
+          />
+          <p className="small text-muted mt-2 mb-0">Listen first — then acknowledge below.</p>
+        </SectionCard>
+      )}
 
       <div data-testid="incoming-summary">
         {sections.map((s) => (

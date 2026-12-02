@@ -99,6 +99,11 @@ export interface Handover {
   taskIds: string[];
   acknowledgedBy?: string;
   acknowledgedAt?: string;
+  /** Voice note attached to this handover. The audio blob lives in IndexedDB
+   *  (lib/voice-store.ts) under this id; only the metadata lives here. */
+  voiceNoteId?: string;
+  voiceNoteSeconds?: number;
+  voiceNoteMime?: string;
 }
 
 export interface AuditEvent {
