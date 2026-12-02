@@ -81,6 +81,13 @@ export interface Observation {
   text: string;
   /** Dementia-related flags attached to this observation (subset of DEMENTIA_FLAGS). */
   dementiaFlags: string[];
+  /**
+   * Whether the caregiver ticked "Dementia-related" on the note. Persisted
+   * separately from dementiaFlags: a caregiver can tick the box without
+   * picking a specific flag, and that tick alone must survive (it is what
+   * puts the note under "Needs extra attention" and what Edit pre-fills).
+   */
+  dementiaRelated: boolean;
   /** Priority flags attached to this observation (subset of PRIORITY_FLAGS) —
    *  falls, infection control, medication change noted. */
   priorityFlags: string[];

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DemoBanner, DementiaBadge, StepHero, staffName, type ScreenProps } from "./common";
 import { CATEGORIES, DEMENTIA_FLAGS, PRIORITY_FLAGS, uid, type Category } from "../lib/types";
-import { logAudit } from "../lib/store";
+import { isDementiaObs, logAudit } from "../lib/store";
 import { logVoiceEvent } from "../lib/voice-diag";
 import { micBlockedMessage, needsPushToTalk } from "../lib/voice-env";
 
@@ -47,7 +47,7 @@ export default function RecordObservation({
   // the render they were created in — state alone is stale inside onend.
   const textRef = useRef(editing?.text ?? "");
   const [dementiaRelated, setDementiaRelated] = useState(
-    editing ? editing.dementiaFlags.length > 0 : false,
+    editing ? isDementiaObs(editing) : false,
   );
   const [flags, setFlags] = useState<string[]>(editing?.dementiaFlags ?? []);
   /** Priority flags — fall, infection control, medication change noted. */
@@ -432,6 +432,7 @@ export default function RecordObservation({
         o.residentId = resident.id;
         o.category = category;
         o.text = note;
+        o.dementiaRelated = dementiaRelated;
         o.dementiaFlags = chosenFlags;
         o.priorityFlags = priority;
         o.editedAt = new Date().toISOString();
@@ -452,6 +453,7 @@ export default function RecordObservation({
         staffId: session.staffId,
         category,
         text: note,
+        dementiaRelated,
         dementiaFlags: chosenFlags,
         priorityFlags: priority,
         createdAt: new Date().toISOString(),
@@ -654,11 +656,12 @@ export default function RecordObservation({
               </p>
               <p className="mb-1">
                 <strong>Category:</strong> {category}
-                {dementiaRelated && flags.length > 0 && <DementiaBadge />}
+                {dementiaRelated && <DementiaBadge />}
               </p>
-              {dementiaRelated && flags.length > 0 && (
+              {dementiaRelated && (
                 <p className="mb-1">
-                  <strong>Flags:</strong> {flags.join(", ")}
+                  <strong>Dementia-related:</strong> Yes
+                  {flags.length > 0 ? ` — ${flags.join(", ")}` : ""}
                 </p>
               )}
               {priority.length > 0 && (

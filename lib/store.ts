@@ -18,9 +18,13 @@ export function loadDB(): DB {
     if (parsed.version !== 1 || !parsed.residents?.length) return buildSeed();
     // Older demo data (saved before priority flags existed) has no
     // priorityFlags on its observations — backfill so the summary never
-    // reads a missing field.
+    // reads a missing field. Same for dementiaRelated (added Dec 2): older
+    // notes only carry dementiaFlags, so derive the tick from them.
     for (const o of parsed.observations ?? []) {
       if (!Array.isArray(o.priorityFlags)) o.priorityFlags = [];
+      if (typeof o.dementiaRelated !== "boolean") {
+        o.dementiaRelated = (o.dementiaFlags ?? []).length > 0;
+      }
     }
     return parsed;
   } catch {
@@ -57,11 +61,17 @@ export function priorityFlagsOf(o: Observation): string[] {
   return o.priorityFlags ?? [];
 }
 
+/** Whether this observation is dementia-related — the ticked box, or
+ *  specific flags on older demo data that predates the boolean. */
+export function isDementiaObs(o: Observation): boolean {
+  return o.dementiaRelated === true || o.dementiaFlags.length > 0;
+}
+
 /** Whether this observation needs extra attention in the handover —
  *  dementia-related, or flagged as a fall, infection control, or a
  *  medication change noted. */
 export function isPriorityObs(o: Observation): boolean {
-  return o.dementiaFlags.length > 0 || priorityFlagsOf(o).length > 0;
+  return isDementiaObs(o) || priorityFlagsOf(o).length > 0;
 }
 
 /** Rule-based shift summary (no AI call): compiles a shift's observations + open tasks. */
@@ -93,7 +103,10 @@ export function buildSummary(db: DB, shiftId: string, observationIds?: string[],
     sections.push({
       heading: "Needs extra attention",
       lines: priorityObs.map((o) => {
-        const allFlags = [...o.dementiaFlags, ...priorityFlagsOf(o)];
+        const allFlags = [
+          ...(isDementiaObs(o) ? ["Dementia-related", ...o.dementiaFlags] : []),
+          ...priorityFlagsOf(o),
+        ];
         return `${residentName(o.residentId)} (Room ${roomOf(o.residentId)}): ${o.text} [${allFlags.join(", ")}]`;
       }),
     });

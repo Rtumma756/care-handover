@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { DemoBanner, PriorityBadge, SectionCard, StepHero, staffName, roomOf, shiftName, type ScreenProps } from "./common";
 import { fmtTime, isOverdue } from "../lib/types";
-import { latestPendingHandover, observationsForShift, priorityFlagsOf } from "../lib/store";
+import { isDementiaObs, latestPendingHandover, observationsForShift, priorityFlagsOf } from "../lib/store";
 
 /** Screen 2 — Dashboard: residents, new observations, open tasks, pending handovers. */
 export default function Dashboard({ db, session, go }: ScreenProps) {
@@ -138,7 +138,7 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
             {visibleResidents.map((r) => {
             const open = db.tasks.filter((t) => t.residentId === r.id && t.status !== "done").length;
             const dementiaNotes = db.observations.filter(
-              (o) => o.residentId === r.id && o.dementiaFlags.length > 0,
+              (o) => o.residentId === r.id && isDementiaObs(o),
             ).length;
             const priorityNotes = db.observations.filter(
               (o) => o.residentId === r.id && priorityFlagsOf(o).length > 0,
@@ -185,7 +185,7 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
                 <li key={o.id} className="list-group-item px-0">
                   <strong>{db.residents.find((r) => r.id === o.residentId)?.name}</strong>{" "}
                   <span className="badge text-bg-light">{o.category}</span>
-                  {o.dementiaFlags.length > 0 && (
+                  {isDementiaObs(o) && (
                     <span className="badge text-bg-warning ms-1">Dementia-related</span>
                   )}
                   {priorityFlagsOf(o).length > 0 && <PriorityBadge />}

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { DemoBanner, DementiaBadge, PriorityBadge, SectionCard, staffName, type ScreenProps } from "./common";
 import { fmtDateTime, isOverdue } from "../lib/types";
-import { logAudit, observationsForResident, tasksForResident } from "../lib/store";
+import { isDementiaObs, logAudit, observationsForResident, tasksForResident } from "../lib/store";
 import { priorityFlagsOf } from "../lib/store";
 
 /** Screen 3 — Resident profile: identification, recent notes, outstanding actions, dementia care. */
@@ -116,12 +116,14 @@ export default function ResidentProfile({ db, update, session, go, residentId }:
             {obs.map((o) => (
               <li key={o.id} className="list-group-item px-0" data-testid={`observation-row-${o.id}`}>
                 <span className="badge text-bg-light">{o.category}</span>
-                {o.dementiaFlags.length > 0 && <DementiaBadge />}
+                {isDementiaObs(o) && <DementiaBadge />}
                 {priorityFlagsOf(o).length > 0 && <PriorityBadge />}
                 <br />
                 {o.text}
-                {o.dementiaFlags.length > 0 && (
-                  <div className="small text-muted">Flags: {o.dementiaFlags.join(", ")}</div>
+                {isDementiaObs(o) && (
+                  <div className="small text-muted">
+                    Dementia-related{o.dementiaFlags.length > 0 ? `: ${o.dementiaFlags.join(", ")}` : ""}
+                  </div>
                 )}
                 {priorityFlagsOf(o).length > 0 && (
                   <div className="small text-muted">Needs attention: {priorityFlagsOf(o).join(", ")}</div>
