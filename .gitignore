@@ -4,3 +4,4 @@ out
 *.log
 .DS_Store
 tsconfig.tsbuildinfo
+public/version.json

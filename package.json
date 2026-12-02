@@ -4,6 +4,7 @@
   "description": "Care Handover — digital shift handover and task coordination for care homes. Free stack, synthetic demo data only.",
   "private": true,
   "scripts": {
+    "prebuild": "node scripts/write-version.mjs",
     "build": "next build",
     "dev": "next dev",
     "start": "next start"

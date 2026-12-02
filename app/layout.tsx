@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import VersionCheck from "../components/VersionCheck";
 
 export const metadata: Metadata = {
   title: "Care Handover — Shift handover for care homes (Demo)",
@@ -26,7 +27,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="icon" href="/icon-192.png" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
-      <body>{children}</body>
+      <body>
+        <VersionCheck />
+        {children}
+      </body>
     </html>
   );
 }

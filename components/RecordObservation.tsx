@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { DemoBanner, DementiaBadge, StepHero, staffName, type ScreenProps } from "./common";
 import { CATEGORIES, DEMENTIA_FLAGS, uid, type Category } from "../lib/types";
 import { logAudit } from "../lib/store";
+import { logVoiceEvent } from "../lib/voice-diag";
+import { micBlockedMessage, needsPushToTalk } from "../lib/voice-env";
 
 /**
  * Screen 4 — Record observation: voice or text entry, category selection,
@@ -16,6 +18,7 @@ interface SpeechRec {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
+  onstart: (() => void) | null;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string; isFinal: boolean }>> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -26,6 +29,9 @@ export default function RecordObservation({ db, update, session, go, residentId 
   const [selectedResident, setSelectedResident] = useState(residentId ?? db.residents[0]?.id ?? "");
   const [category, setCategory] = useState<Category>("General");
   const [text, setText] = useState("");
+  // Mirror of the note text for the recognition handlers, which close over
+  // the render they were created in — state alone is stale inside onend.
+  const textRef = useRef("");
   const [dementiaRelated, setDementiaRelated] = useState(false);
   const [flags, setFlags] = useState<string[]>([]);
   const [step, setStep] = useState<"edit" | "review">("edit");
@@ -43,17 +49,41 @@ export default function RecordObservation({ db, update, session, go, residentId 
   const restartsRef = useRef(0);
   const restartTimerRef = useRef<number | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
+  // iOS/Safari: start() only works from a user gesture, so sessions are
+  // one utterance per tap (push-to-talk) — no timer restart. See voice-env.
+  const pushToTalkRef = useRef(false);
+  // Whether onstart ever fired for the current session — distinguishes "the
+  // session never really started" (permission/abort) from "it ran and ended".
+  const startedRef = useRef(false);
+  // Whether ANY recognition event fired for the current session — the
+  // watchdog uses it to spot the silent hang (WebKit bug 321436: after an
+  // <audio> element plays, start() can hang with no events at all).
+  const anyEventRef = useRef(false);
+  const watchdogRef = useRef<number | null>(null);
+  // Mic stream held only while priming permission (see primeAndRetry).
+  const primerRef = useRef<MediaStream | null>(null);
+  const primerTriedRef = useRef(false);
+  const retryStartRef = useRef(false);
+  // A permission/abort retry is in flight — the old instance's onend must
+  // not tear down the new session.
+  const recoveringRef = useRef(false);
+  // Generation counter — events from a superseded instance are ignored.
+  const genRef = useRef(0);
 
   useEffect(() => {
     const SR =
       (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
     setVoiceSupported(!!SR);
+    pushToTalkRef.current = needsPushToTalk();
     return () => {
       // Stop any recognition still running when leaving the screen.
       wantListeningRef.current = false;
       if (restartTimerRef.current !== null) window.clearTimeout(restartTimerRef.current);
       if (silenceTimerRef.current !== null) window.clearTimeout(silenceTimerRef.current);
+      if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current);
+      primerRef.current?.getTracks().forEach((t) => t.stop());
+      primerRef.current = null;
       try {
         (recRef.current as { stop?: () => void } | null)?.stop?.();
       } catch {
@@ -71,11 +101,22 @@ export default function RecordObservation({ db, update, session, go, residentId 
       window.clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+    if (watchdogRef.current !== null) {
+      window.clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+  }
+
+  function stopPrimer() {
+    primerRef.current?.getTracks().forEach((t) => t.stop());
+    primerRef.current = null;
   }
 
   function stopListening(message?: string) {
     wantListeningRef.current = false;
+    recoveringRef.current = false;
     clearListenTimers();
+    stopPrimer();
     try {
       (recRef.current as { stop?: () => void } | null)?.stop?.();
     } catch {
@@ -83,10 +124,67 @@ export default function RecordObservation({ db, update, session, go, residentId 
     }
     setListening(false);
     setListenHint("");
+    logVoiceEvent("speak", "stop", message ?? (heardAnythingRef.current ? "heard something" : "heard nothing"));
     if (message) setVoiceNote(message);
   }
 
+  /** Push-to-talk path (iOS/Safari): a session ended. No timer restart —
+   * Safari refuses start() outside a gesture — so return to idle with the
+   * text kept and one tap away from continuing. */
+  function endSessionToIdle() {
+    wantListeningRef.current = false;
+    recoveringRef.current = false;
+    clearListenTimers();
+    stopPrimer();
+    setListening(false);
+    setListenHint("");
+    logVoiceEvent("speak", "session-end", heardAnythingRef.current ? "heard something" : "heard nothing");
+    setVoiceNote(
+      textRef.current.trim()
+        ? "Tap the mic to add more to the note."
+        : "Didn't hear anything — tap the mic to try again.",
+    );
+  }
+
+  /**
+   * Mic primer (iOS): SpeechRecognition's permission is separate from the
+   * microphone permission, and start() can fail — or abort the moment the
+   * user grants permission (iOS 18) — unless the mic was primed with
+   * getUserMedia first, from the same tap. Ask for the mic, then retry
+   * recognition once. If the mic itself is blocked, that is the real
+   * answer, and the message says how to fix it on the device in hand.
+   */
+  async function primeAndRetry() {
+    if (primerTriedRef.current) {
+      stopListening("Voice couldn't start here — type the note instead.");
+      return;
+    }
+    primerTriedRef.current = true;
+    logVoiceEvent("speak", "primer:gum-request");
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      const err = e as { name?: string; message?: string };
+      logVoiceEvent("speak", `primer:gum-error:${err?.name ?? "unknown"}`, err?.message ?? "");
+      if (err?.name === "NotAllowedError" || err?.name === "SecurityError") {
+        stopListening(micBlockedMessage());
+      } else {
+        stopListening("Couldn't start the microphone — try again.");
+      }
+      return;
+    }
+    primerRef.current = stream;
+    logVoiceEvent("speak", "primer:gum-ok");
+    recoveringRef.current = true;
+    startRecognition();
+    // Permission is granted now; recognition has its own access — release
+    // the primer stream right away so it never holds the mic open.
+    stopPrimer();
+  }
+
   function startRecognition() {
+    const gen = ++genRef.current;
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRec;
       webkitSpeechRecognition?: new () => SpeechRec;
@@ -95,16 +193,37 @@ export default function RecordObservation({ db, update, session, go, residentId 
     if (!Ctor) {
       setVoiceNote("Voice isn't available in this browser — type the note instead.");
       setListening(false);
+      logVoiceEvent("speak", "unsupported");
       return;
     }
+    const pushToTalk = pushToTalkRef.current;
     const rec = new Ctor();
     rec.lang = "en-CA";
     rec.interimResults = true;
-    // Continuous mode + the restart loop below: iOS Safari ignores
-    // `continuous` and ends recognition after the first short pause, so a
-    // single session is not enough — see the diagnosis in toggleListening.
-    rec.continuous = true;
+    // iOS Safari ignores `continuous` and ends the session after the first
+    // short pause; on push-to-talk that is the design (one tap = one
+    // utterance), on desktop continuous + the restart loop keeps listening.
+    rec.continuous = !pushToTalk;
+    const stale = () => gen !== genRef.current;
+    const markEvent = () => {
+      anyEventRef.current = true;
+      if (watchdogRef.current !== null) {
+        window.clearTimeout(watchdogRef.current);
+        watchdogRef.current = null;
+      }
+    };
+    rec.onstart = () => {
+      if (stale()) return;
+      markEvent();
+      startedRef.current = true;
+      // A retry landed — the old instance's onend must no longer be held off.
+      recoveringRef.current = false;
+      logVoiceEvent("speak", "onstart", pushToTalk ? "push-to-talk" : "continuous");
+    };
     rec.onresult = (e) => {
+      if (stale()) return;
+      markEvent();
+      recoveringRef.current = false;
       heardAnythingRef.current = true;
       setListenHint("");
       if (silenceTimerRef.current !== null) {
@@ -122,35 +241,70 @@ export default function RecordObservation({ db, update, session, go, residentId 
       if (interim.trim()) setHeardSoFar(interim.trim());
       if (finalText.trim()) {
         setHeardSoFar("");
-        setText((prev) => (prev ? `${prev} ${finalText.trim()}` : finalText.trim()));
+        logVoiceEvent("speak", "onresult:final", `${finalText.trim().length} chars`);
+        setText((prev) => {
+          const next = prev ? `${prev} ${finalText.trim()}` : finalText.trim();
+          textRef.current = next;
+          return next;
+        });
       }
     };
     rec.onerror = (e) => {
-      // Errors that mean "stop for good" vs "keep trying".
+      if (stale()) return;
+      markEvent();
+      logVoiceEvent("speak", `onerror:${e.error}`);
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-        stopListening(
-          "Microphone is blocked — allow it in this browser's site settings, then tap the mic to try again.",
-        );
+        // A restart refusal looks identical to a blocked mic — it is not
+        // one. Only the first attempt from the tap may prime the mic; a
+        // refusal after that really is a blocked mic.
+        if (!startedRef.current && !primerTriedRef.current) {
+          recoveringRef.current = true;
+          void primeAndRetry();
+        } else {
+          stopListening(micBlockedMessage());
+        }
       } else if (e.error === "network") {
         stopListening("Speech needs a connection — check Wi-Fi or data and try again.");
       } else if (e.error === "no-speech") {
-        // iOS ends a session on silence with no-speech. The restart loop
-        // below keeps listening; just tell the caregiver nothing came through.
+        // iOS ends a session on silence with no-speech. On push-to-talk the
+        // session ends anyway; on desktop the restart loop keeps listening.
         setListenHint("Didn't hear anything yet — keep talking.");
       } else if (e.error === "aborted") {
-        // Expected when we call stop() ourselves — stay quiet.
+        // iOS 18 fires "aborted" the moment the user grants permission —
+        // the session never started. Retry once from the same tap's window;
+        // after that, re-arm with one tap instead of dead-ending.
+        if (!startedRef.current && !retryStartRef.current) {
+          retryStartRef.current = true;
+          recoveringRef.current = true;
+          restartTimerRef.current = window.setTimeout(() => {
+            if (wantListeningRef.current) startRecognition();
+          }, 300);
+        } else if (pushToTalk) {
+          endSessionToIdle();
+        } else {
+          stopListening("Voice stopped — tap the mic to listen again.");
+        }
       } else {
         setListenHint(`Voice paused (${e.error}) — still listening.`);
       }
     };
     rec.onend = () => {
-      // iOS Safari ends recognition after a short pause even in continuous
-      // mode. While the caregiver still wants to listen, restart it — that
-      // is what keeps a real sentence from being cut off mid-thought.
+      if (stale()) return;
+      markEvent();
+      logVoiceEvent("speak", "onend", recoveringRef.current ? "recovering" : startedRef.current ? "started" : "never-started");
+      // A retry is in flight — the new session owns the state now.
+      if (recoveringRef.current) return;
       if (!wantListeningRef.current) {
         setListening(false);
         return;
       }
+      if (pushToTalk) {
+        // Safari refuses start() outside a user gesture, so there is no
+        // timer restart here by design — one tap, one utterance, text kept.
+        endSessionToIdle();
+        return;
+      }
+      // Desktop Chrome: keep listening across pauses with the restart loop.
       if (restartsRef.current >= 20) {
         stopListening("Voice stopped after several tries — tap the mic to listen again.");
         return;
@@ -161,25 +315,38 @@ export default function RecordObservation({ db, update, session, go, residentId 
           try {
             startRecognition();
           } catch {
-            stopListening("Voice couldn't start here — type the note instead.");
+            stopListening("Voice couldn't restart — tap the mic to listen again.");
           }
         }
       }, 200);
     };
     recRef.current = rec;
+    anyEventRef.current = false;
     try {
       rec.start();
-    } catch {
-      // start() throws if called twice in quick succession (iOS) — retry once.
-      restartTimerRef.current = window.setTimeout(() => {
-        if (!wantListeningRef.current) return;
-        try {
-          rec.start();
-        } catch {
-          stopListening("Voice couldn't start here — type the note instead.");
-        }
-      }, 300);
+      logVoiceEvent("speak", "start", pushToTalk ? "push-to-talk" : "continuous");
+    } catch (err) {
+      // start() throws synchronously when Safari refuses it outside a
+      // gesture, or when called twice in quick succession. Prime the mic
+      // once; after that, say so plainly instead of looping.
+      logVoiceEvent("speak", "start-throw", (err as { name?: string })?.name ?? "");
+      if (!primerTriedRef.current) {
+        recoveringRef.current = true;
+        void primeAndRetry();
+        return;
+      }
+      stopListening("Voice couldn't start here — type the note instead.");
+      return;
     }
+    // Watchdog: WebKit bug 321436 — after an <audio> element plays, a later
+    // start() can hang with NO events at all (no onresult/onerror/onend),
+    // so the UI would show "Listening…" forever. 15s gives a permission
+    // prompt time to be answered; a real hang never fires anything.
+    watchdogRef.current = window.setTimeout(() => {
+      if (gen !== genRef.current || anyEventRef.current) return;
+      logVoiceEvent("speak", "watchdog:stuck");
+      stopListening("Voice seems stuck — tap the mic to try again.");
+    }, 15000);
   }
 
   function toggleListening() {
@@ -189,17 +356,27 @@ export default function RecordObservation({ db, update, session, go, residentId 
       stopListening(heard ? undefined : "Didn't hear anything — try again, speaking a little closer to the phone.");
       return;
     }
-    // Diagnosis (Dec 1): the old code started a one-shot session
-    // (continuous: false) that iOS Safari ends after the first short pause —
-    // often before the caregiver has even started speaking — and it kept
-    // only final results, discarding interim text, while onend silently
-    // flipped the button back with no message. The result looked like voice
-    // detection simply didn't work: "Listening… speak now", then nothing.
-    // The fix: continuous mode + restart on end while listening, live
-    // interim text, and a plain message whenever nothing was heard.
+    // Diagnosis (Dec 1, from WebKit bug 321436 + field reports): the 53dd23d
+    // fix added continuous mode + a timer restart loop, but Safari only
+    // allows recognition.start() from a user gesture — a restart from a
+    // timer is refused (not-allowed), so on iOS the first session still
+    // ended after the first pause, the restart was refused, and the code
+    // then wrongly reported "Microphone is blocked". Two more iOS traps:
+    // start() can fail or abort right after the user grants permission
+    // unless the mic was primed with getUserMedia first, and after any
+    // <audio> playback a later start() can hang with no events at all.
+    // The fix: on iOS/Safari, push-to-talk (one tap = one utterance, text
+    // accumulates, tap again to add more); prime the mic from the tap when
+    // start fails; retry once on the grant-abort; a 15s watchdog catches
+    // the silent hang; and a restart refusal is never reported as a
+    // blocked mic. Desktop Chrome keeps continuous + restart.
     wantListeningRef.current = true;
     heardAnythingRef.current = false;
     restartsRef.current = 0;
+    startedRef.current = false;
+    primerTriedRef.current = false;
+    retryStartRef.current = false;
+    recoveringRef.current = false;
     setHeardSoFar("");
     setListenHint("");
     setVoiceNote("");
@@ -297,7 +474,10 @@ export default function RecordObservation({ db, update, session, go, residentId 
               rows={4}
               placeholder="Type the note here, or tap the mic and speak."
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                textRef.current = e.target.value;
+                setText(e.target.value);
+              }}
             />
             <div className="d-flex gap-2 mt-2 align-items-center flex-wrap">
               <button

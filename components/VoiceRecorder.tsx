@@ -10,6 +10,8 @@ import {
   saveVoiceNote,
   voiceStoreSupported,
 } from "../lib/voice-store";
+import { logVoiceEvent } from "../lib/voice-diag";
+import { micBlockedMessage } from "../lib/voice-env";
 
 export interface AttachedVoiceNote {
   id: string;
@@ -25,6 +27,14 @@ type RecState = "idle" | "recording" | "recorded" | "unsupported" | "blocked" | 
  * when the caregiver confirms. Re-record or remove to change it.
  * Recording caps at 2 minutes and stops itself there. Audio is kept in
  * IndexedDB on this device — nothing leaves the browser.
+ *
+ * iOS Safari notes (Dec 1): getUserMedia can fail silently when the audio
+ * session is in "playback" mode (e.g. after playing a voice note), so the
+ * session is set to "play-and-record" before opening the mic; a denied mic
+ * rejects immediately with NotAllowedError and no prompt; sub-1s takes can
+ * come back empty. Every step is logged to the on-device voice diagnostics
+ * (window.__CARE_HANDOVER__.voiceDiag()) so the next failure leaves
+ * evidence instead of a bare error.
  */
 export default function VoiceRecorder({
   onNoteChange,
@@ -44,14 +54,23 @@ export default function VoiceRecorder({
   const timerRef = useRef<number | null>(null);
   const noteRef = useRef<AttachedVoiceNote | null>(null);
   const audioUrlRef = useRef<string | null>(null);
+  // Live mic-level meter (proves the mic is hearing something while recording).
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const levelBarRef = useRef<HTMLDivElement | null>(null);
+  const micLiveRef = useRef<HTMLSpanElement | null>(null);
+  const micLabelRef = useRef("");
 
   useEffect(() => {
     if (!voiceStoreSupported()) setState("unsupported");
     return () => {
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      stopLevelMeter();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function stopStream() {
@@ -66,50 +85,150 @@ export default function VoiceRecorder({
     }
   }
 
+  /** iOS audio session: "playback" (after playing a note) silently kills
+   * the mic track; "play-and-record" is the correct type for mic use. */
+  function setAudioSession(type: string) {
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession) nav.audioSession.type = type;
+    } catch {
+      // Not supported here — ignore.
+    }
+  }
+
+  function stopLevelMeter() {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    analyserRef.current = null;
+    try {
+      void audioCtxRef.current?.close();
+    } catch {
+      // ignore
+    }
+    audioCtxRef.current = null;
+  }
+
+  /** Live level bar from the mic stream — a silent mic is visible at once
+   * instead of only showing up as an empty note after Stop. Best effort;
+   * never blocks recording. */
+  function startLevelMeter(stream: MediaStream) {
+    try {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      void ctx.resume().catch(() => undefined);
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      audioCtxRef.current = ctx;
+      analyserRef.current = analyser;
+      const buf = new Uint8Array(analyser.fftSize);
+      const tick = () => {
+        if (!analyserRef.current) return;
+        analyserRef.current.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        const level = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+        if (levelBarRef.current) levelBarRef.current.style.width = `${Math.round(level * 100)}%`;
+        const label = level > 0.02 ? "Mic live — hearing you" : "Mic silent — speak a little louder";
+        if (label !== micLabelRef.current) {
+          micLabelRef.current = label;
+          if (micLiveRef.current) micLiveRef.current.textContent = label;
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    } catch {
+      // Meter is a diagnostic aid — recording works without it.
+    }
+  }
+
   async function startRecording() {
     setMessage("");
     if (!voiceStoreSupported()) {
       setState("unsupported");
       return;
     }
+    setAudioSession("play-and-record");
     const mime = pickVoiceMimeType();
+    logVoiceEvent("record", "start", `mime:${mime || "(default)"}`);
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
-      const name = (e as { name?: string })?.name ?? "";
-      if (name === "NotAllowedError" || name === "SecurityError") {
+      const err = e as { name?: string; message?: string };
+      logVoiceEvent("record", `gum-error:${err?.name ?? "unknown"}`, err?.message ?? "");
+      setAudioSession("auto");
+      if (err?.name === "NotAllowedError" || err?.name === "SecurityError") {
         setState("blocked");
-        setMessage("Microphone is blocked — allow it in this browser's site settings, then try again.");
-      } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+        setMessage(micBlockedMessage());
+      } else if (err?.name === "NotFoundError" || err?.name === "OverconstrainedError") {
         setState("no-mic");
         setMessage("No microphone was found on this device.");
+      } else if (err?.name === "NotReadableError" || err?.name === "AbortError") {
+        setState("blocked");
+        setMessage("The microphone is busy — close any other app using it, then try again.");
       } else {
         setState("blocked");
         setMessage("Couldn't start the microphone — try again.");
       }
       return;
     }
+    logVoiceEvent("record", "gum-ok");
     streamRef.current = stream;
     chunksRef.current = [];
-    let recorder: MediaRecorder;
+    // MediaRecorder construction: the picked mime type can throw on some
+    // iOS versions even when isTypeSupported said yes — retry with no
+    // mimeType (the browser default) before giving up.
+    let recorder: MediaRecorder | null = null;
+    let usedMime = mime;
     try {
       recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-    } catch {
-      stopStream();
-      setState("blocked");
-      setMessage("Couldn't start recording in this browser — the written summary still goes through.");
-      return;
+    } catch (err) {
+      logVoiceEvent("record", `recorder-ctor-error:${mime}`, (err as { name?: string })?.name ?? "");
+      try {
+        recorder = new MediaRecorder(stream);
+        usedMime = "";
+      } catch {
+        stopStream();
+        setAudioSession("auto");
+        setState("blocked");
+        setMessage("Couldn't start recording in this browser — the written summary still goes through.");
+        return;
+      }
     }
     recorderRef.current = recorder;
+    logVoiceEvent("record", "recorder-created", `mime:${usedMime || "(default)"} actual:${recorder.mimeType || "?"}`);
     recorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
     };
+    recorder.onerror = (e) => {
+      const err = (e as { error?: { name?: string; message?: string } }).error;
+      logVoiceEvent("record", `recorder-error:${err?.name ?? "unknown"}`, err?.message ?? "");
+    };
     recorder.onstop = () => {
       clearTimer();
+      stopLevelMeter();
       stopStream();
-      const blob = new Blob(chunksRef.current, { type: mime || recorder.mimeType || "audio/mp4" });
+      setAudioSession("auto");
+      const bytes = chunksRef.current.reduce((n, c) => n + c.size, 0);
       const secs = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
+      logVoiceEvent("record", "stop", `chunks:${chunksRef.current.length} bytes:${bytes} secs:${secs}`);
+      if (bytes === 0) {
+        // iOS can hand back an empty take (too short, or the mic never
+        // actually fed the recorder). Say so plainly; save nothing.
+        setState("idle");
+        setSeconds(0);
+        setMessage("Nothing was recorded — speak for a second or two before tapping Stop.");
+        return;
+      }
+      const blob = new Blob(chunksRef.current, { type: usedMime || recorder.mimeType || "audio/mp4" });
       const id = uid("vn");
       saveVoiceNote(id, blob)
         .then(() => {
@@ -127,25 +246,39 @@ export default function VoiceRecorder({
               ? `Voice note saved at the ${fmtVoiceSeconds(VOICE_NOTE_MAX_SECONDS)} limit.`
               : "Voice note saved — listen to check it, then it goes with the handover.",
           );
+          logVoiceEvent("record", "save-ok", `id:${id} secs:${secs} bytes:${bytes}`);
           onNoteChange(attached);
         })
-        .catch(() => {
+        .catch((err) => {
+          logVoiceEvent("record", "save-error", (err as { name?: string })?.name ?? "");
           setState("blocked");
           setMessage("Couldn't save the voice note on this device — the written summary still goes through.");
         });
     };
+    // start() with a timeslice can throw on some iOS versions — retry
+    // without it (chunks then arrive in one batch at stop).
     try {
       recorder.start(250);
     } catch {
-      stopStream();
-      setState("blocked");
-      setMessage("Couldn't start recording in this browser — the written summary still goes through.");
-      return;
+      logVoiceEvent("record", "start-timeslice-error");
+      try {
+        recorder.start();
+      } catch {
+        stopLevelMeter();
+        stopStream();
+        setAudioSession("auto");
+        setState("blocked");
+        setMessage("Couldn't start recording in this browser — the written summary still goes through.");
+        return;
+      }
     }
     startedAtRef.current = Date.now();
     setSeconds(0);
     setState("recording");
     setMessage("");
+    micLabelRef.current = "";
+    startLevelMeter(stream);
+    logVoiceEvent("record", "recording");
     timerRef.current = window.setInterval(() => {
       const s = Math.floor((Date.now() - startedAtRef.current) / 1000);
       setSeconds(s);
@@ -165,7 +298,9 @@ export default function VoiceRecorder({
     try {
       recorderRef.current?.stop();
     } catch {
+      stopLevelMeter();
       stopStream();
+      setAudioSession("auto");
       setState("idle");
     }
   }
@@ -219,6 +354,14 @@ export default function VoiceRecorder({
             <button type="button" data-testid="voice-stop" className="btn btn-danger btn-sm" onClick={stopRecording}>
               ■ Stop
             </button>
+          </div>
+          <div className="mt-2" data-testid="voice-mic-level">
+            <div className="progress" style={{ height: 6 }}>
+              <div ref={levelBarRef} className="progress-bar bg-danger" style={{ width: "0%" }} />
+            </div>
+            <span ref={micLiveRef} className="small text-muted">
+              Mic — speak now
+            </span>
           </div>
           <p className="small text-muted mt-1 mb-0">Speak clearly — this goes to the next shift with the handover.</p>
         </div>
