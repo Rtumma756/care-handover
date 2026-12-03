@@ -225,7 +225,9 @@ export function buildSummary(db: DB, shiftId: string, observationIds?: string[],
   if (done.length > 0) {
     sections.push({
       heading: `Done this shift — ${done.length}`,
-      lines: done.map((t) => `${residentName(t.residentId)}: ${t.title}`),
+      lines: done.map(
+        (t) => `${residentName(t.residentId)}: ${t.title}${t.completedNote ? ` — What was done: ${t.completedNote}` : ""}`,
+      ),
     });
   }
   return sections;
