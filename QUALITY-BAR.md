@@ -1,0 +1,273 @@
+# Care Handover quality bar — the good aspects, kept
+
+This file is the permanent record of what is good about Care Handover and
+must never be lost to a new fix. The items are grouped the way the user
+gave them: the shift flow, voice, dementia care, and the demo/PHIPA
+boundary. Every item is covered by the regression suite
+(`tests/run-regression.sh`, checklist in `tests/REGRESSION-CHECKLIST.md`),
+and no fix or update ships unless the suite is green.
+Last updated: Dec 3, 2026.
+
+## Standing rules (never drop)
+
+1. **Synthetic demo data only (PHIPA).** Maple Grove demo: 18 synthetic
+   residents (Rooms 101–118), 12 demo staff, clearly fake names. A banner
+   on every screen says demo data only — real resident information
+   requires facility approval, a privacy/security review, and PHIPA
+   arrangements before it may be entered. Nothing in the app invites
+   entering real resident data.
+2. **Free stack, $0.** Vercel Hobby hosting, browser storage
+   (localStorage / IndexedDB), browser voice typing, rule-based summaries
+   — no paid services, no API keys, no card.
+3. **3-step flow, always.** Start shift → Record → Hand over, each step
+   with its own photo, a looping demo strip on the landing page, and an
+   in-app stepper. (User, Dec 1: this 3-step pattern is now the standing
+   rule for ALL future builds.)
+4. **Voice is honest about where audio goes.** The voice-note recorder
+   keeps recordings on the device. Speak-to-text uses
+   webkitSpeechRecognition, which in Chrome sends audio to Google — the
+   Record screen says so, before any pilot. Never claim "nothing leaves
+   the browser" for Speak; that claim covers the recorder only (verified
+   in code Dec 2).
+5. **No real resident data, no real auth claim.** The login is a demo
+   name picker (no sign-in or PIN) — fine for a demo, real
+   authentication is required before any live use. The pilot is one
+   caregiver at one home, and the demo is reset first (test notes are
+   still in the demo data).
+6. **Nothing clinical beyond the spec.** No medication administration /
+   prescribing, no EMR, no AI diagnosis or clinical recommendations, no
+   GPS/wearables, no billing/payroll, no staff scheduling, no family
+   messaging portal, no predictive health analytics, no multi-facility
+   analytics. A medication-change flag is a flag only — not a
+   medication workflow.
+
+## The shift flow (never drop)
+
+1. **All 8 screens + full shift workflow work.** Login · Dashboard ·
+   Resident profile · Record observation · Task management · Shift
+   handover · Incoming shift · Supervisor. Built + live Dec 1, 2026
+   (https://care-handover-ltc.vercel.app). End-to-end verified by
+   `care-handover-verify.js` (65/67 on Dec 2; the 2 misses are a
+   pre-existing morning time artefact — the seed day note is 3h old,
+   before the 07:00 day window — identical on the pristine build).
+2. **Start shift is gated.** The Start shift button stays disabled until
+   both a name and a shift are picked (user-tested Dec 2).
+3. **Record has a save-review step.** "Check before you save" shows the
+   resident, category and note, with Save note and Back — it guards
+   against mistakes (user-tested Dec 2, assessment).
+4. **Notes can be edited and deleted.** Edit opens a pre-filled form
+   with the same review step, saves with an edited stamp + audit entry;
+   Delete is two-tap confirm (Dec 2 demo fix, live).
+5. **A task is never lost between shifts.** Outstanding tasks carry
+   forward to the next shift (commit `1ab4fd3`, covered by
+   `care-handover-carryforward.js`).
+6. **Mark-done notes surface on Tasks — but NOT yet in the handover.**
+   The Mark-done "What did you do?" note saves and shows on Tasks
+   (commit `5e37715`; new suite check N1a passes). The follow-up fix
+   (commit `ee58590`, Dec 2 evening) appends " — What was done: \<note\>"
+   to done tasks inside `buildSummary()` — **but that code is
+   unreachable in both live paths, so the "Done this shift" section
+   never renders** (found Dec 3 by the new `tests/notes-on-incoming.js`
+   suite, which fails N2/N3). Mechanism: the Handover preview passes
+   only open tasks (`openTasks.map(t => t.id)`) as `taskIds`, and the
+   saved handover record stores those same open-only ids, so Incoming
+   gets them too; the no-args default path also filters
+   `status !== "done"`. In every live path `done` is empty. See
+   "Open defect" below — this needs a fix; it is NOT fixed.
+7. **Handover summary is rule-based and updates at once.** "2
+   observations · 4 open tasks" updated straight away in the user's Dec 2
+   test. No LLM call.
+8. **Incoming acknowledgement works.** The incoming worker reviews the
+   handover, acknowledges it, and the waiting count drops; assigned
+   tasks can be accepted (verify suite checks 8–9).
+9. **Supervisor view works.** Pending handovers, overdue tasks,
+   escalations, audit history (verify suite check 10; supervisor login
+   Pat Pilot).
+10. **Mobile fits.** No horizontal overflow at 390px on any screen
+    (verify suite check 12; UAT screenshots in `~/workspace/.pwtest/`).
+    Step photo banners are compact on phones (54px, no subtitle) so the
+    form starts above the fold (Dec 2 demo fix).
+11. **PWA assets serve.** Manifest + icons + `sw.js` all return 200
+    (verify suite check 11; also in the live smoke check).
+12. **No page or console errors** through the whole shift flow (verify
+    suite check 13).
+
+## Voice (never drop)
+
+1. **Speak works on his phone.** CONFIRMED by his phone test Dec 2,
+   ~1:10 p.m. ("Yes tested works").
+2. **Speak: push-to-talk on iOS, continuous on desktop.** iOS Safari
+   allows `recognition.start()` only from a user gesture, so iOS is one
+   tap = one utterance with results accumulating; desktop keeps
+   continuous + auto-restart (root cause found Dec 1 evening, commit
+   `2df809c`). Live interim text ("Heard: …"), plain-language errors,
+   never a silent button reset.
+3. **Voice note on the Handover step.** Up to 2:00, stored in IndexedDB
+   on the device, plays back, and appears in the summary and on
+   Incoming before Acknowledge. (Voice suite 48/48, Dec 2.)
+4. **Speak failures leave evidence.** On-device diagnostics (localStorage
+   event log + console hook) and a stale-tab version banner, so the next
+   failure can be diagnosed instead of guessed at.
+5. **Typed entry is always available** as a fallback to voice.
+
+## Dementia care (never drop)
+
+1. **Dementia-related notes come first, highlighted.** In handover they
+   sit first under "Needs extra attention", then notes grouped by
+   category (user-tested Dec 2).
+2. **Each dementia note appears exactly once.** Priority items (dementia,
+   falls, infection control, medication change) live only in "Needs extra
+   attention", never again under their category (Dec 2 demo fix,
+   `buildSummary` dedupe).
+3. **A box-only dementia note counts.** Ticking "Dementia-related"
+   without picking a specific flag still lands the note in "Needs extra
+   attention" — the tick itself is persisted as
+   `Observation.dementiaRelated` and priority keys on `isDementiaObs()`
+   everywhere (commit `05da1d0`, Dec 2, 13:47 UTC — the fix for the
+   parent live check's bug 1).
+4. **Edit never silently drops the dementia flag.** The Edit form
+   pre-fills the checkbox (and the priority flags) from `isDementiaObs()`,
+   so a no-change save keeps the flag (commit `05da1d0` — the fix for
+   the parent live check's bug 2, Dec 2, ~08:40).
+5. **Dementia care card on 6 of 18 residents.** Triggers, what calms
+   them, routine preferences, communication approach — plain language,
+   no diagnosis or recommendations (seed data: residents 0, 2, 5, 8, 11,
+   15).
+6. **Dementia handles cover six behaviours.** Wandering,
+   sundowning/agitation, confusion/disorientation, refusal of care,
+   repetitive behaviour, sleep disturbance — as observation prompts/flags.
+7. **Priority flagging beyond dementia.** Falls, infection control and
+   medication change stand out the same way as dementia (Dec 2 demo
+   fix, user assessment ask).
+
+## Demo fixes, Dec 2 (never regress)
+
+- Dementia note shown once (see above).
+- Compact photo banners on phones.
+- Edit/delete for notes.
+- Priority flagging for falls + infection control.
+- Speak disclosure live (Chrome sends audio to Google).
+- Suite at the time: `care-handover-dec02-fixes.js` 59/59 (14 new R
+  checks in `05da1d0`), verify 65/67, uat-fixes 75/76, voice 48/48.
+
+## Process rule (user, Dec 3 — applies to ALL products)
+
+New fixes must never compromise the basics. Regression test cases run
+after EACH fix or any update to hold the good aspects above. The suite
+is the gate: no ship without green.
+
+## Open defect — found Dec 3 by the new suite (not a regression, a live gap)
+
+**"Done this shift" never renders — Mark-done notes do not reach
+Incoming or the Handover preview.** The user chose "show notes on
+Incoming" Dec 2, 7:44 p.m. and the fix was recorded as DONE + LIVE Dec 2
+evening (commit `ee58590`), but no suite covered it and the live flow
+was never run end-to-end. The new suite `tests/notes-on-incoming.js`
+fails 6 of 9 checks (N2a/b/c, N3a/b/c) on the current build:
+
+- `buildSummary()` (`lib/store.ts:171`) only builds a "Done this shift"
+  section from tasks in its `tasks` list — but when `taskIds` are passed
+  it takes exactly those ids, and when they are not passed it filters
+  `status !== "done"`.
+- The Handover preview (`components/Handover.tsx:40`) passes
+  `openTasks.map(t => t.id)` — open tasks only.
+- The saved handover stores the same open-only ids, and Incoming
+  (`components/Incoming.tsx:221`) passes `pending.taskIds` straight
+  through.
+
+So in every live path the done list is empty and the section is skipped;
+the `ee58590` wording change sits on a line that never executes. The
+fix belongs in the app (include done-this-shift tasks in the ids passed
+at one or both call sites, or in `buildSummary` itself) — it is outside
+this task's documentation-and-scaffolding scope, so it is recorded here
+instead of changed. Until it lands, the regression gate is RED on this
+item: `tests/notes-on-incoming.js` must go green before the gate can be
+called green overall.
+
+## What is NOT proven — do not claim it
+
+- **Real voice transcription** needs a real mic + network speech service;
+  the browser suites only check the mic button, the honest fallback
+  note, and no page errors. His phone is the only proof (Dec 2,
+  ~1:10 p.m.).
+- **A real caregiver's usability judgement** on a phone/tablet, and the
+  one-caregiver / one-home pilot itself — his step, after Reset demo.
+- **The two Dec 2 parent-check bugs are fixed in code** (`05da1d0`) and
+  covered by the dec02-fixes suite (59/59), but they have not been
+  re-confirmed by him on his phone since the fix.
+- **PHIPA gaps before real use** (from his Dec 2 assessment): encrypted
+  server storage in Canada, role-based access, audit logs, session
+  timeouts, privacy impact assessment, breach-response process, PHIPA
+  agreement + home approval. Browser-only storage of health information
+  is not acceptable for real use, and a cleared cache loses a whole
+  shift's notes.
+
+## Regression suite
+
+Run after every fix or update, before any deploy:
+
+```sh
+npm run regression        # local build + all Playwright suites + live smoke check
+npm run smoke:live        # live site only: homepage 200, PWA assets 200
+```
+
+### Gate state, Dec 3 (third full run, after the suite maintenance)
+
+Everything green except the open defect above:
+
+| Suite | Result |
+|---|---|
+| `tests/notes-on-incoming.js` (new) | **3/9 — N2/N3 fail (open defect)** |
+| `care-handover-verify.js` | 67/67 |
+| `care-handover-uat.js` | 98/98 |
+| `care-handover-uat-fixes.js` | 76/76 |
+| `care-handover-dec02-fixes.js` | 59/59 |
+| `care-handover-voice.js` | 54/54 |
+| `care-handover-carryforward.js` | 28/28 |
+| `tests/smoke-live.mjs` (live site) | 6/6 |
+
+The gate is RED until `tests/notes-on-incoming.js` goes green, which
+needs the app fix for the open defect — not a suite change.
+
+### Suite maintenance, Dec 3
+
+The first full gate run on Dec 3 exposed stale checks, not app breakage:
+commit `5e37715` (Dec 2, 23:33) intentionally changed Mark-done to open
+an optional "What did you do?" note field instead of completing
+immediately, but no suite was updated — so `verify.js` 6c/10h,
+`dec02-fixes.js` T1b and `uat-fixes.js` F4f failed, and `uat.js`
+aborted on the collapsed-by-default new-task form (it never opened it
+via the toggle). All four suites were updated Dec 3 to follow the
+current flow (complete → note → confirm; open the form via
+`task-create-toggle`). No app code was touched. The new in-repo suite
+`tests/notes-on-incoming.js` proves the new Mark-done flow end to end
+(N1a passes).
+
+Fixing the abort also let `uat.js` run to completion for the first time
+in a while, surfacing two more stale checks: E2 measured nav overlap at
+initial scroll, which any scrollable page with a fixed nav fails — it
+now scrolls to the bottom first, the same invariant as F8 in
+`uat-fixes.js` (which passes); E3 dispatched synthetic TouchEvents,
+which never reach the Pointer-Event swipe handler (commit `80ffa4c`) —
+it now uses a real mouse drag, the same method as F2 in `uat-fixes.js`.
+
+Suites (all self-boot `next start` on their own ports; see
+`tests/REGRESSION-CHECKLIST.md` for the item-by-item map):
+
+- `tests/notes-on-incoming.js` — **in-repo, new Dec 3**: Mark-done notes
+  on Tasks + Incoming "Done this shift" + Handover preview (commit
+  `ee58590`); no pre-existing suite covered this. **Currently FAILS
+  6/9 (N2/N3) — see "Open defect" above; the gate is red on this item
+  until the app fix lands.**
+- `~/workspace/.pwtest/care-handover-verify.js` — full shift flow, 8
+  screens, PWA, 390px, no errors.
+- `~/workspace/.pwtest/care-handover-uat.js` — UAT scenarios.
+- `~/workspace/.pwtest/care-handover-uat-fixes.js` — UAT fix re-checks.
+- `~/workspace/.pwtest/care-handover-dec02-fixes.js` — Dec 2 demo
+  fixes + the two parent live-check bugs (R1 box-only note, R2 edit
+  pre-fill).
+- `~/workspace/.pwtest/care-handover-voice.js` — Speak + voice notes
+  (48/48 Dec 2).
+- `~/workspace/.pwtest/care-handover-carryforward.js` — task
+  carry-forward between shifts.
+- `tests/smoke-live.mjs` — live site smoke check (no Playwright needed).
