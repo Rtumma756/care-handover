@@ -124,6 +124,12 @@ export interface CareTask {
   createdAt: string;
   completedAt?: string;
   acceptedAt?: string;
+  /** Shift in effect when the task was marked done (the completing
+   *  caregiver's session shift) — drives "Done this shift" in the
+   *  handover summary (buildSummary). Not the wall clock: the login
+   *  shift and the clock can disagree in the demo, so the shift must be
+   *  recorded at completion time, not derived later. */
+  completedShiftId?: string;
   /** Shift in effect when the task was created (the creator's session shift). */
   originShiftId: string;
   /** Full lifecycle, oldest first — the complete history the supervisor sees. */

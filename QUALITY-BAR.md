@@ -61,19 +61,22 @@ Last updated: Dec 3, 2026.
 5. **A task is never lost between shifts.** Outstanding tasks carry
    forward to the next shift (commit `1ab4fd3`, covered by
    `care-handover-carryforward.js`).
-6. **Mark-done notes surface on Tasks — but NOT yet in the handover.**
-   The Mark-done "What did you do?" note saves and shows on Tasks
-   (commit `5e37715`; new suite check N1a passes). The follow-up fix
-   (commit `ee58590`, Dec 2 evening) appends " — What was done: \<note\>"
-   to done tasks inside `buildSummary()` — **but that code is
-   unreachable in both live paths, so the "Done this shift" section
-   never renders** (found Dec 3 by the new `tests/notes-on-incoming.js`
-   suite, which fails N2/N3). Mechanism: the Handover preview passes
-   only open tasks (`openTasks.map(t => t.id)`) as `taskIds`, and the
-   saved handover record stores those same open-only ids, so Incoming
-   gets them too; the no-args default path also filters
-   `status !== "done"`. In every live path `done` is empty. See
-   "Open defect" below — this needs a fix; it is NOT fixed.
+6. **Mark-done notes surface on Tasks AND in the handover.** The
+   Mark-done "What did you do?" note saves and shows on Tasks
+   (commit `5e37715`; suite check N1a passes). It now also shows in the
+   Handover preview and on Incoming under "Done this shift"
+   (`tests/notes-on-incoming.js` 9/9, N2/N3). Fix, Dec 4: tasks record
+   the completing caregiver's session shift as `completedShiftId` at
+   mark-done time (TaskManager setStatus + confirmDone, Incoming
+   carried-forward confirmDone), and `buildSummary()` includes tasks
+   completed during the summary's shift even when an explicit
+   (open-only) taskIds list is passed. The shift is recorded, not
+   derived from the wall clock — the login shift and the clock can
+   disagree in the demo, so a clock-derived shift would miss notes
+   completed outside the 07:00–15:00 window. Pre-existing done tasks
+   (seed data, completed before this fix) carry no `completedShiftId`
+   and still do not appear in "Done this shift" — same as before, no
+   behaviour change for old data.
 7. **Handover summary is rule-based and updates at once.** "2
    observations · 4 open tasks" updated straight away in the user's Dec 2
    test. No LLM call.
@@ -156,33 +159,45 @@ New fixes must never compromise the basics. Regression test cases run
 after EACH fix or any update to hold the good aspects above. The suite
 is the gate: no ship without green.
 
-## Open defect — found Dec 3 by the new suite (not a regression, a live gap)
+## Open defect — FIXED Dec 4, 2026 (was: found Dec 3 by the new suite)
 
-**"Done this shift" never renders — Mark-done notes do not reach
+**"Done this shift" never rendered — Mark-done notes did not reach
 Incoming or the Handover preview.** The user chose "show notes on
 Incoming" Dec 2, 7:44 p.m. and the fix was recorded as DONE + LIVE Dec 2
 evening (commit `ee58590`), but no suite covered it and the live flow
 was never run end-to-end. The new suite `tests/notes-on-incoming.js`
-fails 6 of 9 checks (N2a/b/c, N3a/b/c) on the current build:
+failed 6 of 9 checks (N2a/b/c, N3a/b/c) on the old build.
 
-- `buildSummary()` (`lib/store.ts:171`) only builds a "Done this shift"
-  section from tasks in its `tasks` list — but when `taskIds` are passed
-  it takes exactly those ids, and when they are not passed it filters
-  `status !== "done"`.
-- The Handover preview (`components/Handover.tsx:40`) passes
-  `openTasks.map(t => t.id)` — open tasks only.
-- The saved handover stores the same open-only ids, and Incoming
-  (`components/Incoming.tsx:221`) passes `pending.taskIds` straight
-  through.
+Root cause: `buildSummary()` only built a "Done this shift" section
+from tasks in its `tasks` list — but when `taskIds` are passed it took
+exactly those ids, and when they are not passed it filtered
+`status !== "done"`. The Handover preview passed only open tasks
+(`openTasks.map(t => t.id)`), and the saved handover stored those same
+open-only ids, so Incoming got them too. In every live path `done` was
+empty; the `ee58590` wording sat on a line that never executed.
 
-So in every live path the done list is empty and the section is skipped;
-the `ee58590` wording change sits on a line that never executes. The
-fix belongs in the app (include done-this-shift tasks in the ids passed
-at one or both call sites, or in `buildSummary` itself) — it is outside
-this task's documentation-and-scaffolding scope, so it is recorded here
-instead of changed. Until it lands, the regression gate is RED on this
-item: `tests/notes-on-incoming.js` must go green before the gate can be
-called green overall.
+Fix (Dec 4, commit pending below): `CareTask.completedShiftId` records
+the completing caregiver's session shift at mark-done time, and
+`buildSummary()` includes tasks completed during the summary's shift
+in both the explicit-ids and the no-args paths. No call-site change
+was needed — the Handover preview and Incoming both flow through
+`buildSummary()`. `tests/notes-on-incoming.js` is now 9/9; the full
+gate is green except the documented uat.js time artefact below.
+
+## Known suite artefact (not a regression) — uat.js day-shift checks fail overnight UTC
+
+`care-handover-uat.js` runs its browser contexts with no `timezoneId`,
+so the page runs in the VM's UTC clock, while the suite logs in as the
+Day shift and records observations "now". `observationsForShift()`
+counts only observations created after the current 07:00 window start,
+so between 00:00–07:00 UTC the Day-shift observation checks fail: A4,
+A17, A18, A19, A24, B3, B4 (91/98). Proven pre-existing Dec 4, ~00:00
+EST: the pristine build (fix stashed) fails the identical 7 checks,
+91/98. Per the gate rule in `tests/run-regression.sh`, a miss is not a
+regression unless the count grows or a new check fails — neither
+happened. Re-running the gate in Toronto daytime hours should show
+98/98 (as on Dec 3). Do not "fix" this by changing the app's shift
+windows — the windows are the design.
 
 ## What is NOT proven — do not claim it
 
@@ -211,23 +226,25 @@ npm run regression        # local build + all Playwright suites + live smoke che
 npm run smoke:live        # live site only: homepage 200, PWA assets 200
 ```
 
-### Gate state, Dec 3 (third full run, after the suite maintenance)
+### Gate state, Dec 4 (after the done-this-shift fix)
 
-Everything green except the open defect above:
+The open defect above is fixed; everything is green except the
+documented uat.js overnight-UTC artefact (proven identical on the
+pristine build — not a regression):
 
 | Suite | Result |
 |---|---|
-| `tests/notes-on-incoming.js` (new) | **3/9 — N2/N3 fail (open defect)** |
+| `tests/notes-on-incoming.js` | **9/9 — defect fixed** |
 | `care-handover-verify.js` | 67/67 |
-| `care-handover-uat.js` | 98/98 |
+| `care-handover-uat.js` | 91/98 — 7 fails are the overnight-UTC artefact (see above) |
 | `care-handover-uat-fixes.js` | 76/76 |
 | `care-handover-dec02-fixes.js` | 59/59 |
 | `care-handover-voice.js` | 54/54 |
 | `care-handover-carryforward.js` | 28/28 |
 | `tests/smoke-live.mjs` (live site) | 6/6 |
 
-The gate is RED until `tests/notes-on-incoming.js` goes green, which
-needs the app fix for the open defect — not a suite change.
+The gate is green on the fix: the only red is the pre-existing
+time artefact, which a daytime re-run should clear (98/98 on Dec 3).
 
 ### Suite maintenance, Dec 3
 
@@ -256,9 +273,8 @@ Suites (all self-boot `next start` on their own ports; see
 
 - `tests/notes-on-incoming.js` — **in-repo, new Dec 3**: Mark-done notes
   on Tasks + Incoming "Done this shift" + Handover preview (commit
-  `ee58590`); no pre-existing suite covered this. **Currently FAILS
-  6/9 (N2/N3) — see "Open defect" above; the gate is red on this item
-  until the app fix lands.**
+  `ee58590`); no pre-existing suite covered this. **9/9 since the Dec 4
+  fix** (`completedShiftId` + `buildSummary` done-this-shift inclusion).
 - `~/workspace/.pwtest/care-handover-verify.js` — full shift flow, 8
   screens, PWA, 390px, no errors.
 - `~/workspace/.pwtest/care-handover-uat.js` — UAT scenarios.

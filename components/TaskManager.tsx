@@ -32,7 +32,12 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
       const task = d.tasks.find((x) => x.id === t.id);
       if (!task) return;
       task.status = status;
-      if (status === "done") task.completedAt = new Date().toISOString();
+      if (status === "done") {
+        task.completedAt = new Date().toISOString();
+        task.completedShiftId = session.shiftId;
+      } else {
+        task.completedShiftId = undefined;
+      }
       if (status === "in-progress") {
         task.acceptedAt = new Date().toISOString();
         addTaskHistory(task, session.staffId, "Accepted", `${task.title} — accepted.`);
@@ -56,6 +61,7 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
       if (!task) return;
       task.status = "done";
       task.completedAt = new Date().toISOString();
+      task.completedShiftId = session.shiftId;
       if (doneNote) task.completedNote = doneNote;
       addTaskHistory(
         task,

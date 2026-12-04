@@ -39,6 +39,7 @@ function CarriedForwardSection({ db, update, session }: { db: DB; update: (fn: (
       if (!t) return;
       t.status = "done";
       t.completedAt = new Date().toISOString();
+      t.completedShiftId = session.shiftId;
       if (doneNote) t.completedNote = doneNote;
       addTaskHistory(
         t,

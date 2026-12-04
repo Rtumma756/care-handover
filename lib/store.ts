@@ -162,7 +162,8 @@ export function isPriorityObs(o: Observation): boolean {
   return isDementiaObs(o) || priorityFlagsOf(o).length > 0;
 }
 
-/** Rule-based shift summary (no AI call): compiles a shift's observations + open tasks. */
+/** Rule-based shift summary (no AI call): compiles a shift's observations,
+ *  open tasks, and tasks completed during this shift. */
 export interface SummarySection {
   heading: string;
   lines: string[];
@@ -173,9 +174,15 @@ export function buildSummary(db: DB, shiftId: string, observationIds?: string[],
     ? db.observations.filter((o) => observationIds.includes(o.id))
     : db.observations.filter((o) => o.shiftId === shiftId)
   ).slice().sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+  // Tasks completed during this shift always belong in the summary, even
+  // when an explicit taskIds list is passed: the Handover preview and the
+  // saved handover record list open tasks only, and that is what made the
+  // "Done this shift" section unreachable before this fix (commit ee58590
+  // added the wording, but `done` was always empty in every live path).
+  const doneThisShift = (t: CareTask) => t.status === "done" && t.completedShiftId === shiftId;
   const tasks = (taskIds
-    ? db.tasks.filter((t) => taskIds.includes(t.id))
-    : db.tasks.filter((t) => t.status !== "done")
+    ? db.tasks.filter((t) => taskIds.includes(t.id) || doneThisShift(t))
+    : db.tasks.filter((t) => t.status !== "done" || doneThisShift(t))
   ).slice().sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt));
 
   const residentName = (id: string) => db.residents.find((r) => r.id === id)?.name ?? "Unknown resident";
