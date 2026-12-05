@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { DB, Session } from "../lib/types";
+import { fmtTime } from "../lib/types";
 import { DemoBanner } from "./common";
 
 /**
@@ -74,6 +75,14 @@ export default function Login(props: {
   const caregivers = db.staff.filter((s) => s.role === "caregiver");
   const supervisors = db.staff.filter((s) => s.role === "supervisor");
   const selected = db.staff.find((s) => s.id === staffId);
+  // Demo-strip figures are computed from the live seed data, never
+  // hard-coded showcase numbers (benchmark): the counts below must stay
+  // true to the data the app actually holds.
+  const openTasks = db.tasks.filter((t) => t.status !== "done").length;
+  const latestHandover = db.handovers
+    .slice()
+    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))[0];
+  const waterTask = db.tasks.find((t) => t.title.startsWith("Offer water every hour"));
 
   return (
     <div data-testid="login-screen">
@@ -103,8 +112,8 @@ export default function Login(props: {
                 <div className="demo-bubble">Sam Sample starts the Day shift — 7:00 am, Unit A.</div>
               </div>
               <div className="demo-row demo-row-end">
-                <span className="demo-tag">18 residents</span>
-                <div className="demo-bubble demo-bubble-blue">4 open tasks waiting</div>
+                <span className="demo-tag">{db.residents.length} residents</span>
+                <div className="demo-bubble demo-bubble-blue">{openTasks} open tasks waiting</div>
               </div>
             </div>
             <div className="demo-exchange demo-exchange-2">
@@ -119,17 +128,19 @@ export default function Login(props: {
                 <span className="demo-mid-text">task added…</span>
               </div>
               <div className="demo-row demo-row-end">
-                <div className="demo-bubble demo-bubble-blue">Offer water every hour — due 2:00 pm</div>
+                <div className="demo-bubble demo-bubble-blue">Offer water every hour — due {waterTask ? fmtTime(waterTask.dueAt) : "2:00 pm"}</div>
               </div>
             </div>
             <div className="demo-exchange demo-exchange-3">
               <div className="demo-row">
                 <span className="demo-avatar demo-avatar-sam">S</span>
-                <div className="demo-bubble">Handover sent — 3 notes, 2 open tasks. ✓</div>
+                <div className="demo-bubble">
+                  Handover sent — {latestHandover ? `${latestHandover.observationIds.length} notes, ${latestHandover.taskIds.length} open tasks` : "notes and open tasks"}. ✓
+                </div>
               </div>
               <div className="demo-row demo-row-end">
                 <span className="demo-avatar demo-avatar-alex">A</span>
-                <div className="demo-bubble demo-bubble-blue">Alex Test acknowledged it — 3:05 pm</div>
+                <div className="demo-bubble demo-bubble-blue">Alex Test reviews it on the Incoming screen</div>
               </div>
             </div>
           </div>

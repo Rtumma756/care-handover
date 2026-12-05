@@ -116,13 +116,13 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
         <SectionCard title={`My tasks — ${myTasks.length}`} testId="dash-my-tasks">
           <ul className="list-group list-group-flush">
             {myTasks.map((t) => (
-              <li key={t.id} className="list-group-item d-flex justify-content-between align-items-start px-0">
-                <span>
+              <li key={t.id} className="list-group-item px-0">
+                <div>
                   <strong>{db.residents.find((r) => r.id === t.residentId)?.name}</strong> (Room{" "}
                   {roomOf(db, t.residentId)}): {t.title}
                   {t.escalated && <span className="badge text-bg-danger ms-1">Escalated</span>}
-                </span>
-                <span className="small text-muted text-nowrap">due {fmtTime(t.dueAt)}</span>
+                </div>
+                <div className="small text-muted">due {fmtTime(t.dueAt)}</div>
               </li>
             ))}
           </ul>
@@ -160,19 +160,29 @@ export default function Dashboard({ db, session, go }: ScreenProps) {
                 type="button"
                 data-testid={`resident-row-${r.id}`}
                 onClick={() => go({ name: "resident", residentId: r.id })}
-                className="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-0"
+                className="list-group-item list-group-item-action px-0 text-start"
               >
-                <span>
-                  <strong>{r.name}</strong> <span className="text-muted">· Room {r.room}</span>
-                  {r.dementia && <span className="badge text-bg-warning ms-1">Dementia care</span>}
-                  {dementiaNotes > 0 && (
-                    <span className="badge text-bg-warning ms-1">{dementiaNotes} dementia note{dementiaNotes > 1 ? "s" : ""}</span>
-                  )}
-                  {priorityNotes > 0 && (
-                    <span className="badge text-bg-danger ms-1">{priorityNotes} need{priorityNotes > 1 ? "" : "s"} attention</span>
-                  )}
+                {/* Line 1: name + room, open-count pill pinned right.
+                    Line 2 (only when present): the care badges, left-aligned.
+                    One layout on every width — badges used to wrap onto the
+                    name line on some rows and below it on others at 390px. */}
+                <span className="d-flex justify-content-between align-items-start gap-2">
+                  <span>
+                    <strong>{r.name}</strong> <span className="text-muted">· Room {r.room}</span>
+                  </span>
+                  {open > 0 && <span className="badge text-bg-primary rounded-pill flex-shrink-0">{open} open</span>}
                 </span>
-                {open > 0 && <span className="badge text-bg-primary rounded-pill">{open} open</span>}
+                {(r.dementia || dementiaNotes > 0 || priorityNotes > 0) && (
+                  <span className="d-flex flex-wrap gap-1 mt-1">
+                    {r.dementia && <span className="badge text-bg-warning">Dementia care</span>}
+                    {dementiaNotes > 0 && (
+                      <span className="badge text-bg-warning">{dementiaNotes} dementia note{dementiaNotes > 1 ? "s" : ""}</span>
+                    )}
+                    {priorityNotes > 0 && (
+                      <span className="badge text-bg-danger">{priorityNotes} need{priorityNotes > 1 ? "" : "s"} attention</span>
+                    )}
+                  </span>
+                )}
               </button>
             );
             })}

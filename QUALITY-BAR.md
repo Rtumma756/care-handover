@@ -6,7 +6,7 @@ gave them: the shift flow, voice, dementia care, and the demo/PHIPA
 boundary. Every item is covered by the regression suite
 (`tests/run-regression.sh`, checklist in `tests/REGRESSION-CHECKLIST.md`),
 and no fix or update ships unless the suite is green.
-Last updated: Dec 3, 2026.
+Last updated: Dec 5, 2026.
 
 ## Standing rules (never drop)
 
@@ -34,7 +34,23 @@ Last updated: Dec 3, 2026.
    authentication is required before any live use. The pilot is one
    caregiver at one home, and the demo is reset first (test notes are
    still in the demo data).
-6. **Nothing clinical beyond the spec.** No medication administration /
+6. **Dashboard quality benchmark (user, Dec 5, 2026).** The ChatGPT
+   "Matter financial intelligence" dashboard
+   (`~/workspace/docketca/DOCKETCA-MATTER-PAGE-REVIEW.md`,
+   `~/workspace/docketca/DOCKETCA-FINANCIAL-INTELLIGENCE.md`) is the bar
+   for every screen, dashboard, report and transition in this app: clean
+   typography and hierarchy, generous spacing, restrained colour (one
+   accent + muted neutrals; colour never the only signal — every status
+   carries a text label), a visible value on every bar/segment, axes with
+   units where a chart exists, every label fully legible at 390px (no
+   truncated labels, no dropped chart labels, no clipped pills, no
+   overflow), every figure computed live from the underlying data (never
+   hard-coded showcase numbers), smooth transitions between screens and
+   states. Covered by `tests/benchmark-audit.js` (390px + desktop renders
+   of all 8 screens, overflow/clipping checks, stat reconciliation) —
+   it runs in the regression gate. The app has no charts, so the
+   chart rules apply to the stat cards, counts and lists instead.
+7. **Nothing clinical beyond the spec.** No medication administration /
    prescribing, no EMR, no AI diagnosis or clinical recommendations, no
    GPS/wearables, no billing/payroll, no staff scheduling, no family
    messaging portal, no predictive health analytics, no multi-facility
@@ -184,6 +200,60 @@ was needed — the Handover preview and Incoming both flow through
 `buildSummary()`. `tests/notes-on-incoming.js` is now 9/9; the full
 gate is green except the documented uat.js time artefact below.
 
+## Dashboard quality benchmark audit — Dec 5, 2026
+
+Audited all 8 screens against the Matter financial-intelligence bar
+(standing rule 6) by code review + `tests/benchmark-audit.js`, which
+renders every screen at 390px and desktop in headless Chromium,
+screenshots each one, and checks overflow, clipped labels and stat
+reconciliation. The app has no charts; the chart rules were applied to
+the stat cards, counts and lists instead.
+
+**Gaps found (all fixed, same day):**
+
+1. **Two competing accents.** Bootstrap's blue primary (#0d6efd) fought
+   the teal brand accent (#0f766e) on buttons, pills and the stepper.
+   Fixed: the primary palette is overridden to teal in
+   `app/globals.css` (`--bs-primary`, `.btn-primary`,
+   `.btn-outline-primary`, `.text-bg-primary`). Semantic colours
+   (success/danger/warning/info) stay — every status carries a text
+   label, so colour is never the only signal. The two demo-strip bubble
+   colours stay: they distinguish two speakers, with avatar letters and
+   left/right position as well.
+2. **Dashboard resident rows wrapped inconsistently at 390px.** Badges
+   landed on the name line on some rows and below it on others, with the
+   "N open" pill floating. Nothing was clipped, but the hierarchy was
+   untidy. Fixed: every row is now two lines — name + room with the pill
+   pinned right, badges on their own left-aligned line below
+   (`components/Dashboard.tsx`).
+3. **"My tasks" due time landed mid-title.** The due time floated right
+   of a wrapping title ("…quiet lounge due 1:53 a.m. / after 5 pm").
+   Fixed: the due time is on its own muted line under the title.
+4. **Status badges showed the raw enum.** Open tasks read "open",
+   in-progress read "in-progress". Fixed: `taskStatusLabel()` in
+   `lib/types.ts` — "Open" / "In progress" / "Done" / "Overdue" — used in
+   TaskManager, Incoming and Supervisor.
+5. **Demo strip figures were hard-coded showcase numbers.** "Handover
+   sent — 3 notes, 2 open tasks" disagreed with the seeded handover
+   (2 observations, 2 open tasks), and "Alex Test acknowledged it —
+   3:05 pm" claimed an acknowledgement the seed never records (the
+   seeded handover is unacknowledged). Fixed: the strip now computes its
+   figures from the live seed data — resident count, open-task count,
+   latest handover's note/task counts, the water task's due time — and
+   the acknowledgement line became "Alex Test reviews it on the
+   Incoming screen" (`components/Login.tsx`).
+6. **No screen transition.** Views switched instantly. Fixed: a
+   `.view-enter` fade + 6px rise (0.25s) on a view-keyed wrapper in
+   `app/page.tsx`; `prefers-reduced-motion` disables it along with the
+   step/demo animations.
+
+**Already at the bar (verified, no change):** no horizontal overflow
+and no clipped pills/labels on any screen at 390px or desktop; all
+stat figures reconcile with the seed (Dashboard 18 residents / 4 open
+tasks / 1 handover waiting; Supervisor 1 / 1 / 1); the PHIPA banner
+stays on every screen; the 3-step UI, stepper and bottom nav (6 items
+for supervisors) all fit 390px; no page/console errors.
+
 ## Known suite artefact (not a regression) — uat.js day-shift checks fail overnight UTC
 
 `care-handover-uat.js` runs its browser contexts with no `timezoneId`,
@@ -226,25 +296,41 @@ npm run regression        # local build + all Playwright suites + live smoke che
 npm run smoke:live        # live site only: homepage 200, PWA assets 200
 ```
 
-### Gate state, Dec 4 (after the done-this-shift fix)
+### Gate state, Dec 5 (after the benchmark fixes)
 
-The open defect above is fixed; everything is green except the
-documented uat.js overnight-UTC artefact (proven identical on the
-pristine build — not a regression):
+Everything green. The gate run itself shows `uat.js` as an abort, not a
+failure of the app — see the port note below; re-run on a free port
+gives 98/98:
 
 | Suite | Result |
 |---|---|
+| `tests/benchmark-audit.js` | **64/64 — Dec 5 benchmark fixes** |
 | `tests/notes-on-incoming.js` | **9/9 — defect fixed** |
 | `care-handover-verify.js` | 67/67 |
-| `care-handover-uat.js` | 91/98 — 7 fails are the overnight-UTC artefact (see above) |
+| `care-handover-uat.js` | **98/98** — re-run on port 3129 (see port note); the gate's 3122 run aborted on the HCM server holding that port |
 | `care-handover-uat-fixes.js` | 76/76 |
 | `care-handover-dec02-fixes.js` | 59/59 |
 | `care-handover-voice.js` | 54/54 |
 | `care-handover-carryforward.js` | 28/28 |
 | `tests/smoke-live.mjs` (live site) | 6/6 |
 
-The gate is green on the fix: the only red is the pre-existing
-time artefact, which a daytime re-run should clear (98/98 on Dec 3).
+The gate is green: the only red in the scripted run is the
+environmental port collision below, not the app.
+
+### Port note — uat.js aborts when port 3122 is held by another app (Dec 5)
+
+`care-handover-uat.js` boots `next start` on port 3122 and only checks
+that the port answers 200 — it does not check WHO answers. On Dec 5 a
+parallel agent's HCM server (`/home/hatch/workspace/hcm`, pid 5114)
+held 3122, so the suite's own server failed to bind, the wait-for-server
+check passed against the HCM app, and the suite aborted on the first
+`login-screen` wait (the HCM page has no such element). Proven
+environmental, not the app: the same build scores 98/98 when the suite
+runs on a free port (`sed 's/3122/3129/'` copy), and `verify.js`
+(67/67) plus the benchmark audit (64/64) log in fine against the same
+build. Do not "fix" this by changing the app. If the gate shows uat.js
+aborting on `login-screen`, check `ss -ltnp | grep 3122` and the
+holder's cwd before touching anything; re-run uat.js on a free port.
 
 ### Suite maintenance, Dec 3
 
@@ -275,6 +361,12 @@ Suites (all self-boot `next start` on their own ports; see
   on Tasks + Incoming "Done this shift" + Handover preview (commit
   `ee58590`); no pre-existing suite covered this. **9/9 since the Dec 4
   fix** (`completedShiftId` + `buildSummary` done-this-shift inclusion).
+- `tests/benchmark-audit.js` — **in-repo, new Dec 5**: the DocketCA
+  Matter financial-intelligence bar (standing rule 6) — renders all 8
+  screens at 390px and desktop, checks no horizontal overflow, no
+  clipped labels/pills, stat figures reconciling with the seed, demo
+  strip figures computed from live data, capitalised status badges.
+  **64/64 since the Dec 5 fixes.**
 - `~/workspace/.pwtest/care-handover-verify.js` — full shift flow, 8
   screens, PWA, 390px, no errors.
 - `~/workspace/.pwtest/care-handover-uat.js` — UAT scenarios.

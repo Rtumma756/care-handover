@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { DemoBanner, SectionCard, residentName, roomOf, staffName, shiftName, type ScreenProps } from "./common";
-import { fmtDateTime, isOverdue, type Session } from "../lib/types";
+import { fmtDateTime, isOverdue, taskStatusLabel, type Session } from "../lib/types";
 import { addTaskHistory, buildSummary, carriedForwardTasks, carriedShiftsOf, latestPendingHandover, logAudit } from "../lib/store";
 import VoiceNotePlayer from "./VoiceNotePlayer";
 import type { DB } from "../lib/types";
@@ -77,7 +77,7 @@ function CarriedForwardSection({ db, update, session }: { db: DB; update: (fn: (
                 <div className="d-flex justify-content-between">
                   <strong>{t.title}</strong>
                   <span className={`badge ${t.status === "done" ? "text-bg-success" : isOverdue(t) ? "text-bg-danger" : "text-bg-primary"}`}>
-                    {t.status === "done" ? "Done" : isOverdue(t) ? "Overdue" : t.status}
+                    {taskStatusLabel(t)}
                   </span>
                 </div>
                 <div className="small text-muted">

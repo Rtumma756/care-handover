@@ -206,3 +206,11 @@ export function fmtDateTime(iso: string): string {
 export function isOverdue(t: CareTask, now: Date = new Date()): boolean {
   return t.status !== "done" && new Date(t.dueAt).getTime() < now.getTime();
 }
+
+/** Display label for a task's status badge — capitalised words, never the
+ * raw enum ("open" / "in-progress" read as unfinished labels). */
+export function taskStatusLabel(t: CareTask, now: Date = new Date()): string {
+  if (t.status === "done") return "Done";
+  if (isOverdue(t, now)) return "Overdue";
+  return t.status === "in-progress" ? "In progress" : "Open";
+}

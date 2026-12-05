@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { DemoBanner, SectionCard, residentName, roomOf, shiftName, staffName, type ScreenProps } from "./common";
-import { fmtDateTime, isOverdue, uid, type TaskStatus } from "../lib/types";
+import { fmtDateTime, isOverdue, taskStatusLabel, uid, type TaskStatus } from "../lib/types";
 import { addTaskHistory, carriedShiftsOf, logAudit } from "../lib/store";
 
 /** Screen 5 — Task management: assign owner, due time, status, escalation. */
@@ -228,7 +228,7 @@ export default function TaskManager({ db, update, session, go }: ScreenProps) {
               <div className="d-flex justify-content-between">
                 <strong>{t.title}</strong>
                 <span className={`badge ${t.status === "done" ? "text-bg-success" : isOverdue(t) ? "text-bg-danger" : "text-bg-primary"}`}>
-                  {t.status === "done" ? "Done" : isOverdue(t) ? "Overdue" : t.status}
+                  {taskStatusLabel(t)}
                 </span>
               </div>
               <div className="small text-muted">

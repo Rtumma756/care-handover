@@ -177,6 +177,12 @@ export default function Home() {
 
       <main className="container py-3" style={{ maxWidth: 720 }}>
         <Stepper current={currentStep} go={setView} />
+        {/* Keyed by view so each screen change replays the .view-enter
+            fade (see globals.css); state changes inside a screen do not. */}
+        <div
+          key={`${view.name}-${view.name === "resident" ? view.residentId : ""}${view.name === "record" ? `${view.residentId ?? ""}:${view.editObservationId ?? ""}` : ""}`}
+          className="view-enter"
+        >
         {view.name === "dashboard" && <Dashboard {...screenProps} />}
         {view.name === "resident" && <ResidentProfile {...screenProps} residentId={view.residentId} />}
         {view.name === "record" && (
@@ -189,6 +195,7 @@ export default function Home() {
         {view.name === "supervisor" && !isSupervisor && (
           <p className="text-muted">The supervisor view is for supervisors only.</p>
         )}
+        </div>
       </main>
 
       <nav className="bottom-nav" data-testid="bottom-nav">

@@ -1,7 +1,7 @@
 "use client";
 
 import { DemoBanner, SectionCard, residentName, roomOf, staffName, shiftName, type ScreenProps } from "./common";
-import { fmtDateTime, isOverdue } from "../lib/types";
+import { fmtDateTime, isOverdue, taskStatusLabel } from "../lib/types";
 import { carriedShiftsOf } from "../lib/store";
 
 /** Screen 8 — Supervisor: pending handovers, overdue tasks, escalations, audit history. */
@@ -122,7 +122,7 @@ export default function Supervisor({ db, go }: ScreenProps) {
                     <summary style={{ cursor: "pointer" }}>
                       <strong>{t.title}</strong>{" "}
                       <span className={`badge ${t.status === "done" ? "text-bg-success" : isOverdue(t) ? "text-bg-danger" : "text-bg-primary"}`}>
-                        {t.status === "done" ? "Done" : isOverdue(t) ? "Overdue" : t.status}
+                        {taskStatusLabel(t)}
                       </span>
                       <br />
                       <span className="text-muted small">

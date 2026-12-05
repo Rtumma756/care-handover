@@ -349,8 +349,74 @@ body {
   animation: recPulse 1.1s ease-in-out infinite;
 }
 
+/* ---- One accent (benchmark: restrained colour) ----
+ * Bootstrap's default primary is blue (#0d6efd); the app's brand accent is
+ * teal #0f766e (nav, step numbers, theme colour). Two competing accents
+ * made buttons, pills and the brand fight each other, so the primary
+ * palette is overridden to the teal accent. Semantic colours stay:
+ * success/danger/warning/info carry text labels, so colour is never the
+ * only signal. The two demo-strip bubble colours stay — they distinguish
+ * two speakers, with avatar letters and left/right position as well. */
+:root {
+  --bs-primary: #0f766e;
+  --bs-primary-rgb: 15, 118, 110;
+}
+
+.btn-primary {
+  --bs-btn-bg: #0f766e;
+  --bs-btn-border-color: #0f766e;
+  --bs-btn-hover-bg: #0b5e57;
+  --bs-btn-hover-border-color: #0a5650;
+  --bs-btn-active-bg: #0a5650;
+  --bs-btn-active-border-color: #094e48;
+  --bs-btn-disabled-bg: #0f766e;
+  --bs-btn-disabled-border-color: #0f766e;
+  --bs-btn-focus-shadow-rgb: 15, 118, 110;
+}
+
+.btn-outline-primary {
+  --bs-btn-color: #0f766e;
+  --bs-btn-border-color: #0f766e;
+  --bs-btn-hover-bg: #0f766e;
+  --bs-btn-hover-border-color: #0f766e;
+  --bs-btn-active-bg: #0f766e;
+  --bs-btn-active-border-color: #0f766e;
+  --bs-btn-disabled-color: #0f766e;
+  --bs-btn-disabled-border-color: #0f766e;
+  --bs-btn-focus-shadow-rgb: 15, 118, 110;
+}
+
+.text-bg-primary {
+  background-color: #0f766e !important;
+}
+
+/* ---- Screen transitions (benchmark: smooth transitions) ----
+ * Every screen change fades + rises 6px over 0.25s. The wrapper is keyed
+ * by view in page.tsx, so navigating remounts it and replays the
+ * animation; state changes inside a screen do not replay it. */
+@keyframes viewIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-enter {
+  animation: viewIn 0.25s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rec-dot {
+    animation: none;
+  }
+  .view-enter,
+  .step-enter,
+  .demo-exchange,
+  .demo-dot {
     animation: none;
   }
 }

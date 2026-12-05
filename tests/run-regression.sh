@@ -38,6 +38,10 @@ overall=0
 echo "== regression gate: tests/notes-on-incoming.js (in-repo, ee58590) =="
 node tests/notes-on-incoming.js || overall=1
 
+echo ""
+echo "== regression gate: tests/benchmark-audit.js (DocketCA bar, Dec 5) =="
+node tests/benchmark-audit.js || overall=1
+
 for suite in "${SUITES[@]}"; do
   echo ""
   echo "== regression gate: $suite =="
