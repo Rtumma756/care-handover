@@ -366,7 +366,11 @@ Suites (all self-boot `next start` on their own ports; see
   screens at 390px and desktop, checks no horizontal overflow, no
   clipped labels/pills, stat figures reconciling with the seed, demo
   strip figures computed from live data, capitalised status badges.
-  **64/64 since the Dec 5 fixes.**
+  **64/64 since the Dec 5 fixes.** Since Dec 6 it also renders the
+  hero front door (`/`) at 390px + desktop: headline, proof figures
+  from the seed (18 residents, 12 staff), 3 how-it-works steps,
+  6 feature cards, free note, Launch app → `/app`, no overflow.
+  **80/80 Dec 6.**
 - `~/workspace/.pwtest/care-handover-verify.js` — full shift flow, 8
   screens, PWA, 390px, no errors.
 - `~/workspace/.pwtest/care-handover-uat.js` — UAT scenarios.
@@ -379,3 +383,5 @@ Suites (all self-boot `next start` on their own ports; see
 - `~/workspace/.pwtest/care-handover-carryforward.js` — task
   carry-forward between shifts.
 - `tests/smoke-live.mjs` — live site smoke check (no Playwright needed).
+  Since Dec 6 it also checks the hero (`/` contains "Launch app") and
+  the app route (`/app` 200).

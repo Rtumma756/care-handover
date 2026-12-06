@@ -122,6 +122,7 @@ const NOTE = "Helped with lunch, ate half the meal";
       if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300));
     });
     await page.goto(BASE, { waitUntil: "networkidle" });
+    await page.click('[data-testid="hero-launch-app"]'); // hero front door -> /app
     await page.waitForSelector('[data-testid="login-screen"]', { timeout: 10000 });
 
     // ---- Day shift (Sam Sample): two tasks, one done WITH a note, one done WITHOUT ----

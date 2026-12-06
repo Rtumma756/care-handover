@@ -1,216 +1,187 @@
-"use client";
+import Link from "next/link";
+import { buildSeed } from "../lib/seed";
+import { DemoBanner } from "../components/common";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { DB, Session } from "../lib/types";
-import { loadDB, resetDemo, saveDB } from "../lib/store";
-import { clearAllVoiceNotes } from "../lib/voice-store";
-import type { View } from "../components/common";
-import { Stepper } from "../components/common";
-import Login from "../components/Login";
-import Dashboard from "../components/Dashboard";
-import ResidentProfile from "../components/ResidentProfile";
-import RecordObservation from "../components/RecordObservation";
-import TaskManager from "../components/TaskManager";
-import Handover from "../components/Handover";
-import Incoming from "../components/Incoming";
-import Supervisor from "../components/Supervisor";
+/**
+ * Hero / landing page — the front door of Care Handover (W6 pattern:
+ * sticky nav, hero + dual CTA, proof, 3-column features, how it works
+ * in 3 steps, free note, closing CTA, minimal footer).
+ *
+ * The app itself lives at /app, one click away via "Launch app".
+ * Nothing here touches the app's screens, data, seed or entry flow:
+ * the figures below are computed from the same seed the app loads.
+ */
+export default function Hero() {
+  const seed = buildSeed();
+  const residents = seed.residents.length;
+  const staff = seed.staff.length;
+  const openTasks = seed.tasks.filter((t) => t.status !== "done").length;
 
-export default function Home() {
-  const [db, setDb] = useState<DB | null>(null);
-  const [view, setView] = useState<View>({ name: "dashboard" });
-  // Swipe start point — declared up here with the other hooks (never after an early return).
-  const pointerStart = useRef<{ x: number; y: number } | null>(null);
-
-  useEffect(() => {
-    setDb(loadDB());
-    // PWA: register the (passthrough) service worker when available.
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
-    }
-  }, []);
-
-  const update = useCallback((fn: (d: DB) => void) => {
-    setDb((prev) => {
-      if (!prev) return prev;
-      const next = structuredClone(prev);
-      fn(next);
-      saveDB(next);
-      return next;
-    });
-  }, []);
-
-  if (!db) {
-    return (
-      <main className="container py-4">
-        <p className="text-muted">Loading Care Handover…</p>
-      </main>
-    );
-  }
-
-  const session: Session | null = db.session;
-
-  function login(s: Session) {
-    update((d) => {
-      d.session = s;
-    });
-    setView({ name: "dashboard" });
-  }
-
-  function endShift() {
-    update((d) => {
-      d.session = null;
-    });
-    setView({ name: "dashboard" });
-  }
-
-  function doReset() {
-    if (window.confirm("Reset the demo? All notes, tasks and handovers you added will be removed.")) {
-      // The audio blobs live in IndexedDB, not localStorage — clear them too.
-      clearAllVoiceNotes().catch(() => undefined);
-      setDb(resetDemo());
-      setView({ name: "dashboard" });
-    }
-  }
-
-  if (!session) {
-    return (
-      <main className="container py-3" style={{ maxWidth: 640 }}>
-        <Login db={db} onLogin={login} />
-        <p className="text-center text-muted small mt-3">
-          Free demo — no account, no server, no paid service. Data stays in this browser.
-        </p>
-      </main>
-    );
-  }
-
-  const me = db.staff.find((s) => s.id === session.staffId);
-  const isSupervisor = me?.role === "supervisor";
-  const navItems: Array<{ view: View; label: string; testId: string }> = [
-    { view: { name: "dashboard" }, label: "Dashboard", testId: "nav-dashboard" },
-    { view: { name: "record" }, label: "Record", testId: "nav-record" },
-    { view: { name: "tasks" }, label: "Tasks", testId: "nav-tasks" },
-    { view: { name: "handover" }, label: "Handover", testId: "nav-handover" },
-    { view: { name: "incoming" }, label: "Incoming", testId: "nav-incoming" },
-    ...(isSupervisor
-      ? [{ view: { name: "supervisor" } as View, label: "Supervisor", testId: "nav-supervisor" }]
-      : []),
+  const steps = [
+    {
+      n: 1,
+      img: "/steps/step1.jpg",
+      title: "Start shift",
+      text: "Pick your name and your shift. You're in.",
+    },
+    {
+      n: 2,
+      img: "/steps/step2.jpg",
+      title: "Record",
+      text: "Notes and tasks as the shift goes — type or speak.",
+    },
+    {
+      n: 3,
+      img: "/steps/step3.jpg",
+      title: "Hand over",
+      text: "One tap compiles it. The next shift reviews and acknowledges.",
+    },
   ];
 
-  const screenProps = { db, update, session, go: setView };
-
-  // 3-step structure: 1 Start shift (dashboard/resident), 2 Record (record/tasks),
-  // 3 Hand over (handover/incoming). Supervisor is oversight — no step.
-  const currentStep: 1 | 2 | 3 | null =
-    view.name === "dashboard" || view.name === "resident"
-      ? 1
-      : view.name === "record" || view.name === "tasks"
-        ? 2
-        : view.name === "handover" || view.name === "incoming"
-          ? 3
-          : null;
-
-  // Swipe left/right to move between the bottom-nav screens (mobile rule for
-  // all apps). Pointer Events cover touch AND mouse drags — a mouse drag
-  // left/right navigates just like a finger swipe. Vertical drags still
-  // scroll (touch-action: pan-y on the wrapper). Drags starting on form
-  // fields or the bottom nav itself are left alone.
-  function onPointerDown(e: React.PointerEvent) {
-    const target = e.target as HTMLElement;
-    if (target.closest("input, textarea, select, [data-testid='bottom-nav']")) return;
-    pointerStart.current = { x: e.clientX, y: e.clientY };
-  }
-  function onPointerMove(e: React.PointerEvent) {
-    const start = pointerStart.current;
-    if (!start) return;
-    // Once a horizontal drag is clearly under way, drop any text selection
-    // the browser started, so a mouse drag reads as a swipe, not a selection.
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      window.getSelection()?.removeAllRanges();
-    }
-  }
-  function onPointerUp(e: React.PointerEvent) {
-    const start = pointerStart.current;
-    pointerStart.current = null;
-    if (!start) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    const order = navItems.map((i) => i.view.name);
-    let idx = order.indexOf(view.name);
-    if (view.name === "resident") idx = 0; // resident profile sits off the nav; treat as dashboard
-    if (idx < 0) return;
-    const next = dx < 0 ? navItems[idx + 1] : navItems[idx - 1];
-    if (next) setView(next.view);
-  }
-  function onPointerCancel() {
-    pointerStart.current = null;
-  }
+  const features = [
+    { title: "Speak or type", text: "Voice notes and speak-to-text, right on the Record screen." },
+    { title: "Dementia care", text: "Wandering, sundowning, confusion and more — flagged first, in plain words." },
+    { title: "Tasks carry forward", text: "An open task is never lost between shifts. It follows the next caregiver." },
+    { title: "One-tap handover", text: "Notes and open tasks compile into a summary the next shift can trust." },
+    { title: "Incoming, acknowledged", text: "The next shift reviews, acknowledges, and accepts their tasks." },
+    { title: "Supervisor view", text: "Pending handovers, overdue tasks and escalations, all in one place." },
+  ];
 
   return (
-    <div
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      style={{ touchAction: "pan-y" }}
-    >
+    <div data-testid="hero-page">
       <header className="bg-white border-bottom sticky-top">
         <div className="container d-flex justify-content-between align-items-center py-2" style={{ maxWidth: 720 }}>
-          <div>
+          <Link href="/" className="text-decoration-none text-dark">
             <strong>Care Handover</strong>
-            <span className="text-muted small d-block">
-              {me?.name} · {db.shifts.find((s) => s.id === session.shiftId)?.name} shift
-            </span>
-          </div>
-          <div className="d-flex gap-2">
-            <button type="button" className="btn btn-sm btn-outline-secondary" data-testid="reset-demo" onClick={doReset}>
-              Reset demo
-            </button>
-            <button type="button" className="btn btn-sm btn-outline-secondary" data-testid="end-shift" onClick={endShift}>
-              End shift
-            </button>
-          </div>
+          </Link>
+          <nav className="d-flex align-items-center gap-3" aria-label="Hero">
+            <a href="#how-it-works" className="text-muted small text-decoration-none d-none d-sm-inline">
+              How it works
+            </a>
+            <a href="#features" className="text-muted small text-decoration-none d-none d-sm-inline">
+              Features
+            </a>
+            <Link href="/app" data-testid="hero-launch-app-nav" className="btn btn-sm btn-success">
+              Launch app
+            </Link>
+          </nav>
         </div>
       </header>
 
       <main className="container py-3" style={{ maxWidth: 720 }}>
-        <Stepper current={currentStep} go={setView} />
-        {/* Keyed by view so each screen change replays the .view-enter
-            fade (see globals.css); state changes inside a screen do not. */}
-        <div
-          key={`${view.name}-${view.name === "resident" ? view.residentId : ""}${view.name === "record" ? `${view.residentId ?? ""}:${view.editObservationId ?? ""}` : ""}`}
-          className="view-enter"
-        >
-        {view.name === "dashboard" && <Dashboard {...screenProps} />}
-        {view.name === "resident" && <ResidentProfile {...screenProps} residentId={view.residentId} />}
-        {view.name === "record" && (
-          <RecordObservation {...screenProps} residentId={view.residentId} editObservationId={view.editObservationId} />
-        )}
-        {view.name === "tasks" && <TaskManager {...screenProps} />}
-        {view.name === "handover" && <Handover {...screenProps} />}
-        {view.name === "incoming" && <Incoming {...screenProps} />}
-        {view.name === "supervisor" && isSupervisor && <Supervisor {...screenProps} />}
-        {view.name === "supervisor" && !isSupervisor && (
-          <p className="text-muted">The supervisor view is for supervisors only.</p>
-        )}
-        </div>
+        <DemoBanner />
+
+        {/* Hero */}
+        <section data-testid="hero" className="text-center py-4 hero-enter">
+          <p className="mb-2">
+            <span className="badge text-bg-success">Free demo · For care homes</span>
+          </p>
+          <h1 className="display-6 fw-bold mb-2">Handovers that don&rsquo;t lose a thing.</h1>
+          <p className="lead text-muted mb-3">
+            Digital shift handover for care homes — notes, tasks and handovers, in one place.
+          </p>
+          <div className="d-flex flex-column flex-sm-row gap-2 justify-content-center">
+            <Link href="/app" data-testid="hero-launch-app" className="btn btn-success btn-lg">
+              Launch app →
+            </Link>
+            <a href="#how-it-works" className="btn btn-outline-secondary btn-lg">
+              See how it works
+            </a>
+          </div>
+          <p className="text-muted small mt-3 mb-0">
+            No account. No server. No cost. Demo data stays in your browser.
+          </p>
+        </section>
+
+        {/* Proof — figures computed from the live seed, never hard-coded */}
+        <section data-testid="hero-proof" className="card mb-4 hero-enter" style={{ animationDelay: "0.1s" }}>
+          <div className="card-body">
+            <div className="row text-center g-2">
+              <div className="col-4">
+                <div className="h4 fw-bold mb-0">{residents}</div>
+                <div className="small text-muted">residents</div>
+              </div>
+              <div className="col-4">
+                <div className="h4 fw-bold mb-0">{staff}</div>
+                <div className="small text-muted">demo staff</div>
+              </div>
+              <div className="col-4">
+                <div className="h4 fw-bold mb-0">{openTasks}</div>
+                <div className="small text-muted">open tasks</div>
+              </div>
+            </div>
+            <p className="text-muted small text-center mb-0 mt-2">
+              Maple Grove demo · one unit · {residents} synthetic residents, Rooms 101–118
+            </p>
+          </div>
+        </section>
+
+        {/* How it works — 3 steps */}
+        <section id="how-it-works" data-testid="hero-how-it-works" className="mb-4 hero-enter" style={{ animationDelay: "0.15s" }}>
+          <h2 className="h4 fw-bold mb-1">How it works</h2>
+          <p className="text-muted mb-3">Three steps, every shift.</p>
+          <div className="row g-3">
+            {steps.map((s) => (
+              <div key={s.n} className="col-12 col-sm-4">
+                <div className="card h-100 overflow-hidden">
+                  <img src={s.img} alt="" className="card-img-top" style={{ height: 120, objectFit: "cover" }} />
+                  <div className="card-body">
+                    <span className="step-num">{s.n}</span>
+                    <h3 className="h6 fw-bold mt-2 mb-1">{s.title}</h3>
+                    <p className="small text-muted mb-0">{s.text}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Features — short cards, visuals over paragraphs */}
+        <section id="features" data-testid="hero-features" className="mb-4 hero-enter" style={{ animationDelay: "0.2s" }}>
+          <h2 className="h4 fw-bold mb-1">What it does</h2>
+          <p className="text-muted mb-3">Built for the shift, not the office.</p>
+          <div className="row g-3">
+            {features.map((f) => (
+              <div key={f.title} className="col-6">
+                <div className="card h-100">
+                  <div className="card-body p-3">
+                    <h3 className="h6 fw-bold mb-1">{f.title}</h3>
+                    <p className="small text-muted mb-0">{f.text}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Free note */}
+        <section data-testid="hero-free" className="card mb-4 hero-enter" style={{ animationDelay: "0.25s" }}>
+          <div className="card-body text-center">
+            <h2 className="h5 fw-bold mb-1">Free — $0, always</h2>
+            <p className="text-muted mb-0">
+              No paywall, no billing, no paid service. Free hosting, browser
+              storage, browser voice typing, rule-based summaries.
+            </p>
+          </div>
+        </section>
+
+        {/* Closing CTA */}
+        <section data-testid="hero-closing-cta" className="text-center py-4 mb-2 hero-enter" style={{ animationDelay: "0.3s" }}>
+          <h2 className="h4 fw-bold mb-2">Start your next shift the clear way.</h2>
+          <p className="text-muted mb-3">Pick a caregiver, pick a shift, and go.</p>
+          <Link href="/app" data-testid="hero-launch-app-closing" className="btn btn-success btn-lg">
+            Launch app →
+          </Link>
+        </section>
       </main>
 
-      <nav className="bottom-nav" data-testid="bottom-nav">
-        {navItems.map((item) => (
-          <button
-            key={item.testId}
-            type="button"
-            data-testid={item.testId}
-            className={view.name === item.view.name ? "active" : ""}
-            onClick={() => setView(item.view)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+      <footer className="border-top py-3">
+        <div className="container small text-muted text-center" style={{ maxWidth: 720 }}>
+          Care Handover — demo with synthetic data only. Real resident information
+          requires facility approval, a privacy/security review, and PHIPA
+          arrangements before it may be entered.
+        </div>
+      </footer>
     </div>
   );
 }

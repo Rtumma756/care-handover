@@ -15,6 +15,8 @@ const BASE = (process.env.BASE_URL || "https://care-handover-ltc.vercel.app").re
 
 const checks = [
   { name: "homepage 200", path: "/", want: 200, contains: "Care Handover" },
+  { name: "hero 200", path: "/", want: 200, contains: "Launch app" },
+  { name: "app 200", path: "/app", want: 200, contains: "Care Handover" },
   { name: "manifest 200", path: "/manifest.webmanifest", want: 200 },
   { name: "icon-192 200", path: "/icon-192.png", want: 200 },
   { name: "icon-512 200", path: "/icon-512.png", want: 200 },

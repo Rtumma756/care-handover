@@ -106,8 +106,29 @@ async function shot(page, name) {
       });
       const tag = width === 390 ? "390" : "desk";
 
-      // --- Login (step 1 screen) ---
+      // --- Hero front door (/) ---
       await page.goto(BASE, { waitUntil: "networkidle" });
+      await page.waitForSelector('[data-testid="hero-page"]');
+      await sleep(400);
+      const hero = await page.evaluate(() => ({
+        headline: document.querySelector('[data-testid="hero"] h1')?.textContent ?? "",
+        proof: document.querySelector('[data-testid="hero-proof"]')?.textContent ?? "",
+        steps: document.querySelectorAll('[data-testid="hero-how-it-works"] .card').length,
+        features: document.querySelectorAll('[data-testid="hero-features"] .card').length,
+        free: document.querySelector('[data-testid="hero-free"]')?.textContent ?? "",
+        launchHref: document.querySelector('[data-testid="hero-launch-app"]')?.getAttribute("href") ?? "",
+      }));
+      check(`${tag} hero: headline says what the app does`, hero.headline.includes("Handovers"), hero.headline);
+      check(`${tag} hero: proof figures from seed (18 residents, 12 staff)`, hero.proof.includes("18") && hero.proof.includes("12"), hero.proof.slice(0, 120));
+      check(`${tag} hero: 3 how-it-works steps`, hero.steps === 3, `steps=${hero.steps}`);
+      check(`${tag} hero: 6 feature cards`, hero.features === 6, `features=${hero.features}`);
+      check(`${tag} hero: free note present`, hero.free.includes("Free"), hero.free.slice(0, 80));
+      check(`${tag} hero: Launch app opens /app`, hero.launchHref === "/app", hero.launchHref);
+      await measureOverflow(page, `${tag} hero`);
+      await shot(page, `${tag}-hero`);
+      await page.click('[data-testid="hero-launch-app"]'); // hero front door -> /app
+
+      // --- Login (step 1 screen) ---
       await page.waitForSelector('[data-testid="login-screen"]');
       await sleep(400);
       await measureOverflow(page, `${tag} login`);
@@ -197,6 +218,7 @@ async function shot(page, name) {
         if (m.type() === "error") errors2.push(m.text());
       });
       await page2.goto(BASE, { waitUntil: "networkidle" });
+      await page2.click('[data-testid="hero-launch-app"]'); // hero front door -> /app
       await page2.waitForSelector('[data-testid="login-screen"]');
       await page2.click('[data-testid="login-staff-staff-11"]');
       await page2.click('[data-testid="login-shift-day"]');

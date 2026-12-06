@@ -2,6 +2,12 @@
 
 Digital shift handover and task coordination for care homes.
 
+**Front door:** the root URL (`/`) is a hero landing page — what the app
+does, how it works in 3 steps, features, and the free note — with a
+"Launch app" button that opens the app itself at `/app`. The app's
+screens, data, seed and entry flow are unchanged; only the front door
+moved (Dec 6, 2026).
+
 **$0 build — no paid services, no API keys, no card.** The spec named Azure
 hosting, Azure Speech and a commercial AI API; this build replaces them with:
 
