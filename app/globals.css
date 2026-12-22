@@ -439,3 +439,8 @@ body {
     animation: none;
   }
 }
+
+/* Audit Dec 22: overflow guard + 44px touch targets */
+html, body { max-width: 100%; overflow-x: hidden; }
+button, .btn, a.btn, input, select, textarea, .form-control, .form-select { min-height: 44px; }
+.bottom-nav button { min-height: 44px; }

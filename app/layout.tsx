@@ -3,9 +3,9 @@ import "./globals.css";
 import VersionCheck from "../components/VersionCheck";
 
 export const metadata: Metadata = {
-  title: "Care Handover — Shift handover for care homes (Demo)",
+  title: "Care Handover — Shift handover for care homes (Beta Demo)",
   description:
-    "Digital shift handover and task coordination for care homes. Demo with synthetic data only — real resident information requires facility approval, a privacy/security review, and PHIPA arrangements.",
+    "Beta demo. Digital shift handover and task coordination for care homes. Synthetic data only — real resident information requires facility approval, a privacy/security review, and PHIPA arrangements.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
