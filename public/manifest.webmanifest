@@ -1,7 +1,7 @@
 {
-  "name": "Care Handover — Shift handover for care homes (Demo)",
+  "name": "Care Handover — Shift handover for care homes (Beta Demo)",
   "short_name": "Care Handover",
-  "description": "Digital shift handover and task coordination for care homes. Demo with synthetic data only.",
+  "description": "Digital shift handover and task coordination for care homes. Beta demo with synthetic data only — real resident information requires facility approval, a privacy/security review, and PHIPA arrangements.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
