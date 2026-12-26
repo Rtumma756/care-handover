@@ -30,8 +30,13 @@ SUITES=(
   care-handover-carryforward.js
 )
 
+echo "== regression gate: isolation tests =="
+node --test tests/isolation.test.mjs || { echo "GATE RED: isolation tests failed"; exit 1; }
+
 echo "== regression gate: build =="
-npm run build || { echo "GATE RED: build failed"; exit 1; }
+# Isolation: local production build must declare its data environment;
+# development namespace keeps regression data out of any production keys.
+VERCEL_ENV=development npm run build || { echo "GATE RED: build failed"; exit 1; }
 
 overall=0
 

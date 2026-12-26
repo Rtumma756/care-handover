@@ -31,7 +31,7 @@ const http = require("http");
 const CHROME = "/home/hatch/workspace/.pwtest/chrome-extract/opt/google/chrome/chrome";
 const PORT = 3127;
 const BASE = `http://localhost:${PORT}`;
-const APP_DIR = "/home/hatch/workspace/care-handover";
+const APP_DIR = require("path").join(__dirname, ".."); // this checkout, not a hardcoded sibling
 
 let passed = 0;
 let failed = 0;

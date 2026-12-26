@@ -8,7 +8,15 @@
 // Same-device demo: the incoming caregiver listens on the same browser, so
 // the note is there when they open the handover.
 
+import { storageKey } from "./data-env.mjs";
+
 const DB_NAME = "care-handover-voice";
+// Isolation: production keeps the legacy IndexedDB name; Preview/
+// Development get their own database; ambiguous env = null = voice-note
+// storage disabled (fail closed, nothing read or written).
+function dbName(): string | null {
+  return storageKey(DB_NAME);
+}
 const STORE = "notes";
 const VERSION = 1;
 
@@ -22,6 +30,7 @@ export function fmtVoiceSeconds(total: number): string {
 
 export function voiceStoreSupported(): boolean {
   if (typeof window === "undefined") return false;
+  if (!dbName()) return false; // ambiguous env: storage fail-closed
   return "indexedDB" in window && "MediaRecorder" in window && !!navigator.mediaDevices?.getUserMedia;
 }
 
@@ -41,7 +50,12 @@ export function pickVoiceMimeType(): string {
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, VERSION);
+    const name = dbName();
+    if (!name) {
+      reject(new Error("Voice-note storage disabled: data environment unproven."));
+      return;
+    }
+    const req = indexedDB.open(name, VERSION);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
     };

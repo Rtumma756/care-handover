@@ -19,15 +19,19 @@ export interface VoiceDiagEvent {
   detail?: string;
 }
 
+import { storageKey } from "./data-env.mjs";
+
 const KEY = "care-handover-voice-diag";
 const MAX_EVENTS = 100;
 
 export function logVoiceEvent(area: VoiceDiagEvent["area"], kind: string, detail?: string): void {
   try {
-    const raw = localStorage.getItem(KEY);
+    const key = storageKey(KEY);
+    if (!key) return;
+    const raw = localStorage.getItem(key);
     const events: VoiceDiagEvent[] = raw ? (JSON.parse(raw) as VoiceDiagEvent[]) : [];
     events.push({ t: new Date().toISOString(), area, kind, detail });
-    localStorage.setItem(KEY, JSON.stringify(events.slice(-MAX_EVENTS)));
+    localStorage.setItem(key, JSON.stringify(events.slice(-MAX_EVENTS)));
   } catch {
     // Diagnostics must never break the feature they watch.
   }
@@ -35,7 +39,9 @@ export function logVoiceEvent(area: VoiceDiagEvent["area"], kind: string, detail
 
 export function getVoiceDiag(): VoiceDiagEvent[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    const key = storageKey(KEY);
+    if (!key) return [];
+    const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as VoiceDiagEvent[]) : [];
   } catch {
     return [];
@@ -44,7 +50,8 @@ export function getVoiceDiag(): VoiceDiagEvent[] {
 
 export function clearVoiceDiag(): void {
   try {
-    localStorage.removeItem(KEY);
+    const key = storageKey(KEY);
+    if (key) localStorage.removeItem(key);
   } catch {
     // ignore
   }

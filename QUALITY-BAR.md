@@ -385,3 +385,22 @@ Suites (all self-boot `next start` on their own ports; see
 - `tests/smoke-live.mjs` — live site smoke check (no Playwright needed).
   Since Dec 6 it also checks the hero (`/` contains "Launch app") and
   the app route (`/app` 200).
+
+## Preview/production data isolation (2026-12-25, Preview only)
+
+All user data lives in the browser (localStorage/IndexedDB); there is no
+server database. Storage keys are now namespaced by Vercel's injected
+`VERCEL_ENV` (baked into the client at build time as `NEXT_PUBLIC_DATA_ENV`
+via next.config; `lib/data-env.mjs`), never from client input or hostname:
+production keeps the legacy keys unchanged (care-handover-v1 / care-handover-voice (IndexedDB) / care-handover-voice-diag — no migration, no
+copy), Preview uses `<key>:preview`, development `<key>:development`.
+A production-mode build with missing/unknown `VERCEL_ENV` fails closed:
+nothing is read or written, fresh demo data shows in memory only, and a
+banner says storage is disabled. Preview/Development builds show a
+"separate from production" banner; production UI is unchanged. Local
+`next dev`/tests count as development; a local production build must set
+`VERCEL_ENV` explicitly (e.g. `VERCEL_ENV=development npm run build`).
+Synthetic demo data only; the PHIPA gate is unchanged — real resident information still requires facility approval, a privacy/security review, and PHIPA arrangements. Residuals: older Preview deployments running pre-isolation code
+still use the legacy keys on their own origin until superseded; browser
+storage is per-origin, so this namespace is defence-in-depth, not a
+server-side boundary.

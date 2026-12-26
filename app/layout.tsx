@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import VersionCheck from "../components/VersionCheck";
+import DataEnvBanner from "../components/DataEnvBanner";
 
 export const metadata: Metadata = {
   title: "Care Handover — Shift handover for care homes (Beta Demo)",
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
       <body>
+        <DataEnvBanner demoLabel="Synthetic demo data only — real resident information still requires facility approval and PHIPA arrangements" />
         <VersionCheck />
         {children}
       </body>

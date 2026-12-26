@@ -1,7 +1,7 @@
 {
   "name": "care-handover",
   "version": "1.0.0",
-  "description": "Care Handover — digital shift handover and task coordination for care homes. Free stack, synthetic demo data only.",
+  "description": "Care Handover \u2014 digital shift handover and task coordination for care homes. Free stack, synthetic demo data only.",
   "private": true,
   "scripts": {
     "prebuild": "node scripts/write-version.mjs",
@@ -10,7 +10,8 @@
     "start": "next start",
     "regression": "bash tests/run-regression.sh",
     "smoke:live": "node tests/smoke-live.mjs",
-    "test:notes-on-incoming": "node tests/notes-on-incoming.js"
+    "test:notes-on-incoming": "node tests/notes-on-incoming.js",
+    "test:isolation": "node --test tests/isolation.test.mjs"
   },
   "dependencies": {
     "bootstrap": "^5.3.8",

@@ -23,7 +23,7 @@ const fs = require("fs");
 const CHROME = "/home/hatch/workspace/.pwtest/chrome-extract/opt/google/chrome/chrome";
 const PORT = Number(process.argv[2] || 3131);
 const BASE = `http://localhost:${PORT}`;
-const APP_DIR = "/home/hatch/workspace/care-handover";
+const APP_DIR = require("path").join(__dirname, ".."); // this checkout, not a hardcoded sibling
 const SHOTS = "/tmp/ch-benchmark";
 fs.mkdirSync(SHOTS, { recursive: true });
 

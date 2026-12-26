@@ -4,6 +4,7 @@
 import type { AuditEvent, CareTask, DB, Handover, Observation } from "./types";
 import { CATEGORIES, DB_KEY, uid } from "./types";
 import { buildSeed } from "./seed";
+import { storageKey } from "./data-env.mjs";
 
 /** Shift order, for carry-forward: Day → Evening → Night → Day. */
 export const SHIFT_ORDER = ["day", "evening", "night"] as const;
@@ -58,11 +59,16 @@ export function carriedForwardTasks(db: DB): CareTask[] {
 
 export function loadDB(): DB {
   if (typeof window === "undefined") return buildSeed();
+  // Isolation: production keeps the legacy DB_KEY; Preview/Development
+  // get their own namespace; ambiguous env fails closed (null key =
+  // read/write nothing, fresh synthetic seed in memory only).
+  const key = storageKey(DB_KEY);
+  if (!key) return buildSeed();
   try {
-    const raw = window.localStorage.getItem(DB_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) {
       const seed = buildSeed();
-      window.localStorage.setItem(DB_KEY, JSON.stringify(seed));
+      window.localStorage.setItem(key, JSON.stringify(seed));
       return seed;
     }
     const parsed = JSON.parse(raw) as DB;
@@ -121,8 +127,10 @@ export function loadDB(): DB {
 }
 
 export function saveDB(db: DB): void {
+  const key = storageKey(DB_KEY);
+  if (!key) return; // ambiguous env: fail closed, persist nothing
   try {
-    window.localStorage.setItem(DB_KEY, JSON.stringify(db));
+    window.localStorage.setItem(key, JSON.stringify(db));
   } catch {
     // Storage full or unavailable — the app still works in memory for this visit.
   }
@@ -130,8 +138,10 @@ export function saveDB(db: DB): void {
 
 export function resetDemo(): DB {
   const seed = buildSeed();
+  const key = storageKey(DB_KEY);
+  if (!key) return seed; // ambiguous env: fail closed
   try {
-    window.localStorage.setItem(DB_KEY, JSON.stringify(seed));
+    window.localStorage.setItem(key, JSON.stringify(seed));
   } catch {
     // ignore
   }
