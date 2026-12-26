@@ -29,7 +29,8 @@ export function logVoiceEvent(area: VoiceDiagEvent["area"], kind: string, detail
     const key = storageKey(KEY);
     if (!key) return;
     const raw = localStorage.getItem(key);
-    const events: VoiceDiagEvent[] = raw ? (JSON.parse(raw) as VoiceDiagEvent[]) : [];
+    const parsedDiag: unknown = raw ? JSON.parse(raw) : [];
+    const events: VoiceDiagEvent[] = Array.isArray(parsedDiag) ? (parsedDiag as VoiceDiagEvent[]) : [];
     events.push({ t: new Date().toISOString(), area, kind, detail });
     localStorage.setItem(key, JSON.stringify(events.slice(-MAX_EVENTS)));
   } catch {
@@ -42,7 +43,8 @@ export function getVoiceDiag(): VoiceDiagEvent[] {
     const key = storageKey(KEY);
     if (!key) return [];
     const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as VoiceDiagEvent[]) : [];
+    const parsedDiag: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsedDiag) ? (parsedDiag as VoiceDiagEvent[]) : [];
   } catch {
     return [];
   }

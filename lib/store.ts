@@ -72,7 +72,22 @@ export function loadDB(): DB {
       return seed;
     }
     const parsed = JSON.parse(raw) as DB;
-    if (parsed.version !== 1 || !parsed.residents?.length) return buildSeed();
+    // Stored JSON is untrusted: a partial/corrupted v1 record (e.g.
+    // residents present but staff/tasks/handovers missing) used to
+    // crash every screen on db.staff.find / db.tasks.filter. Require
+    // the full shape; anything else reseeds the synthetic demo.
+    const shapeOk =
+      parsed.version === 1 &&
+      Array.isArray(parsed.residents) && parsed.residents.length > 0 &&
+      Array.isArray(parsed.staff) && parsed.staff.length > 0 &&
+      Array.isArray(parsed.shifts) && parsed.shifts.length > 0 &&
+      Array.isArray(parsed.observations) &&
+      Array.isArray(parsed.tasks) &&
+      Array.isArray(parsed.handovers) &&
+      Array.isArray(parsed.audit) &&
+      !!parsed.facility && typeof parsed.facility.name === "string" &&
+      !!parsed.unit && typeof parsed.unit.name === "string";
+    if (!shapeOk) return buildSeed();
     // Older demo data (saved before priority flags existed) has no
     // priorityFlags on its observations — backfill so the summary never
     // reads a missing field. Same for dementiaRelated (added Dec 2): older
