@@ -404,3 +404,26 @@ Synthetic demo data only; the PHIPA gate is unchanged — real resident informat
 still use the legacy keys on their own origin until superseded; browser
 storage is per-origin, so this namespace is defence-in-depth, not a
 server-side boundary.
+
+## Conditional-fix harness repair (2026-12-26, Preview only)
+
+Tester could not reproduce the builder's 478/1 on Preview f1ccc20:
+`uat-fixes` aborted at 62/2. Root causes were harness-only, no app
+defect: (1) `.pwtest` suites hardcoded the old `care-handover`
+checkout as APP_DIR, so a branch/worktree build was never tested —
+suites now honour `CARE_APP_DIR` and `tests/run-regression.sh`
+exports it as this checkout; (2) `uat.js`/`uat-fixes.js` seeded the
+legacy `care-handover-v1` key, which is null under Preview/
+development namespacing — they now resolve the actual namespaced
+key; (3) F3c dashboard-height measured the Preview data-env banner
+(89px, added Dec 25 after the Dec 1 UAT 2626px baseline) — it now
+excludes that banner, threshold unchanged (2711 total, 2622 excl.);
+(4) `uat.js` contexts had no timezone, so on the UTC VM after
+19:00 EST the day-shift window start lay in the future and shift
+counts read 0 — contexts now pin America/Toronto like every other
+suite, and `dueLocal` builds Toronto wall time. The gate also now
+runs labels + store-validation tests and builds with `--webpack`
+(Turbopack fails on symlinked worktree node_modules). Clean full
+rerun after the repair: see commit message / QA evidence; Preview
+remains SSO-walled, so signed-in Preview check is still owed and
+production is untouched.

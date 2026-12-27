@@ -19,6 +19,10 @@
 # run log either way; do not wave a new failure through.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+# Suites in .pwtest must test THIS checkout's build, not a hardcoded
+# sibling checkout (Dec 26: tester rerun silently tested the old
+# care-handover checkout / aborted on the namespaced storage key).
+export CARE_APP_DIR="$PWD"
 
 PWTEST="$HOME/workspace/.pwtest"
 SUITES=(
@@ -30,13 +34,17 @@ SUITES=(
   care-handover-carryforward.js
 )
 
-echo "== regression gate: isolation tests =="
+echo "== regression gate: isolation + labels + store-validation tests =="
 node --test tests/isolation.test.mjs || { echo "GATE RED: isolation tests failed"; exit 1; }
+node tests/labels.test.mjs || { echo "GATE RED: labels test failed"; exit 1; }
+node tests/store-validation.test.mjs || { echo "GATE RED: store-validation test failed"; exit 1; }
 
 echo "== regression gate: build =="
 # Isolation: local production build must declare its data environment;
 # development namespace keeps regression data out of any production keys.
-VERCEL_ENV=development npm run build || { echo "GATE RED: build failed"; exit 1; }
+# --webpack: Turbopack fails on symlinked node_modules in git worktrees
+# (harness artefact, not code); Vercel build is unaffected.
+VERCEL_ENV=development npx next build --webpack || { echo "GATE RED: build failed"; exit 1; }
 
 overall=0
 
