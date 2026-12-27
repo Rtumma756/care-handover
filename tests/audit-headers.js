@@ -3,6 +3,7 @@ const cfg=fs.readFileSync('next.config.ts','utf8'),lay=fs.readFileSync('app/layo
 t('csp',cfg.includes('Content-Security-Policy')&&cfg.includes("frame-ancestors 'none'")&&cfg.includes("object-src 'none'"));
 t('mic self',cfg.includes('microphone=(self)'));t('media blob',cfg.includes("media-src 'self' blob:"));
 t('headers',/X-Frame-Options.*DENY/.test(cfg)&&cfg.includes('nosniff')&&cfg.includes('poweredByHeader: false'));
+t('hsts 2yr preload',cfg.includes('max-age=63072000; includeSubDomains; preload'));
 t('beta synthetic',lay.includes('Beta Demo')&&lay.includes('Synthetic data only'));
 t('touch overflow',css.includes('min-height: 44px')&&css.includes('overflow-x: hidden'));
 t('no api routes',!fs.existsSync('app/api'));
