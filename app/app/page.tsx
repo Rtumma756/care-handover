@@ -41,7 +41,7 @@ export default function Home() {
 
   if (!db) {
     return (
-      <main className="container py-4">
+      <main id="main-content" tabIndex={-1} className="container py-4">
         <p className="text-muted">Loading Care Handover…</p>
       </main>
     );
@@ -74,7 +74,7 @@ export default function Home() {
 
   if (!session) {
     return (
-      <main className="container py-3" style={{ maxWidth: 640 }}>
+      <main id="main-content" tabIndex={-1} className="container py-3" style={{ maxWidth: 640 }}>
         <Login db={db} onLogin={login} />
         <p className="text-center text-muted small mt-3">
           Free demo — no account, no server, no paid service. Data stays in this browser.
@@ -175,7 +175,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="container py-3" style={{ maxWidth: 720 }}>
+      <main id="main-content" tabIndex={-1} className="container py-3" style={{ maxWidth: 720 }}>
         <Stepper current={currentStep} go={setView} />
         {/* Keyed by view so each screen change replays the .view-enter
             fade (see globals.css); state changes inside a screen do not. */}
@@ -198,13 +198,14 @@ export default function Home() {
         </div>
       </main>
 
-      <nav className="bottom-nav" data-testid="bottom-nav">
+      <nav className="bottom-nav" data-testid="bottom-nav" aria-label="Primary">
         {navItems.map((item) => (
           <button
             key={item.testId}
             type="button"
             data-testid={item.testId}
             className={view.name === item.view.name ? "active" : ""}
+            aria-current={view.name === item.view.name ? "page" : undefined}
             onClick={() => setView(item.view)}
           >
             {item.label}

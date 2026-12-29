@@ -68,7 +68,7 @@ export default function Hero() {
         </div>
       </header>
 
-      <main className="container py-3" style={{ maxWidth: 720 }}>
+      <main id="main-content" tabIndex={-1} className="container py-3" style={{ maxWidth: 720 }}>
         <DemoBanner />
 
         {/* Hero */}

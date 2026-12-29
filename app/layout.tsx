@@ -29,6 +29,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
       <body>
+        {/* A11y (Dec 28, 2026): first focusable element, bypass banner/nav. */}
+        <a className="skip-link" href="#main-content">Skip to main content</a>
         <DataEnvBanner demoLabel="Synthetic demo data only — real resident information still requires facility approval and PHIPA arrangements" />
         <VersionCheck />
         {children}

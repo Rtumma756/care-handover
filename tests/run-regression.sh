@@ -37,6 +37,7 @@ SUITES=(
 echo "== regression gate: isolation + labels + store-validation tests =="
 node --test tests/isolation.test.mjs || { echo "GATE RED: isolation tests failed"; exit 1; }
 node tests/labels.test.mjs || { echo "GATE RED: labels test failed"; exit 1; }
+node tests/a11y.test.mjs || { echo "GATE RED: a11y test failed"; exit 1; }
 node tests/store-validation.test.mjs || { echo "GATE RED: store-validation test failed"; exit 1; }
 
 echo "== regression gate: build =="

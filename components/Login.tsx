@@ -31,6 +31,7 @@ function StepCard(props: {
       role="button"
       tabIndex={0}
       aria-expanded={open}
+      aria-label={`Step ${n}: ${title}`}
       className={`step-card step-enter mb-3 ${open ? "open" : ""}`}
       style={{ backgroundImage: `url(${img})`, animationDelay: delay }}
       onClick={onOpen}
